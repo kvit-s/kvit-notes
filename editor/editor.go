@@ -199,7 +199,10 @@ type Editor struct {
 
 	blinkOff  bool      // the caret is in the off half of its blink
 	blinkFrom time.Time // when the caret last moved, which restarts the blink
-	blinking  bool
+	blinking  bool      // the blink's task is running
+	// now is the clock the blink is timed by, time.Now unless a test sets
+	// its own (blinkClock).
+	now func() time.Time
 
 	seams *seams // an embedding and decorations (seams.go), nil for a note
 }
@@ -378,7 +381,7 @@ func (e *Editor) changed() {
 
 // touched restarts the caret's blink and brings the caret into view.
 func (e *Editor) touched() {
-	e.blinkFrom = time.Now()
+	e.blinkFrom = e.blinkClock()
 	e.blinkOff = false
 	e.startBlink()
 	e.revealCaret()
@@ -809,9 +812,23 @@ func (e *Editor) revealCaret() {
 // blinkPeriod is how long the caret stays on, and then off.
 const blinkPeriod = 530 * time.Millisecond
 
-// startBlink makes the caret blink while the editor has the keyboard. It
-// stays on with motion reduced, which is also how tests and screenshots see
-// it.
+// blinkFor is how long the caret blinks after it last moved or text was
+// typed. It then stays on and nothing is redrawn for it until the next
+// touched, since each blink redraws the whole window. Ten seconds is GTK's
+// gtk-cursor-blink-timeout.
+const blinkFor = 10 * time.Second
+
+// blinkClock is the time on the clock the blink is timed by.
+func (e *Editor) blinkClock() time.Time {
+	if e.now != nil {
+		return e.now()
+	}
+	return time.Now()
+}
+
+// startBlink makes the caret blink while the editor has the keyboard, for
+// blinkFor after touched. It stays on with motion reduced, which is also how
+// tests and screenshots see it.
 func (e *Editor) startBlink() {
 	if e.blinking || e.ui.Theme.MotionScale() == 0 {
 		return
@@ -824,7 +841,17 @@ func (e *Editor) startBlink() {
 			e.MarkForRedraw()
 			return
 		}
-		off := int(time.Since(e.blinkFrom)/blinkPeriod)%2 == 1
+		since := e.blinkClock().Sub(e.blinkFrom)
+		if since >= blinkFor {
+			// The caret stays on, and the task ends until touched starts it.
+			e.blinking = false
+			if e.blinkOff {
+				e.blinkOff = false
+				e.MarkForRedraw()
+			}
+			return
+		}
+		off := int(since/blinkPeriod)%2 == 1
 		if off != e.blinkOff {
 			e.blinkOff = off
 			e.MarkForRedraw()
