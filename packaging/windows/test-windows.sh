@@ -28,6 +28,7 @@ ZIP=$DIST/$STAGE_NAME.zip
 # The test product's identity. It must differ from the real product's in all
 # three: AppId (which installation is upgraded or removed), name (the folder
 # and Start-menu group) and ProgID (the .md association keys).
+# packaging/windows/installer.ps1 -Test uses the same three.
 TEST_APPID=5E0C6B7A-3D1F-4C2B-9A8E-7F60D1B2C3A4
 TEST_NAME="Kvit Notes Packaging Test"
 TEST_PROGID=KvitNotesPackagingTest.md

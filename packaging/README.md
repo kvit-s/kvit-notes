@@ -7,9 +7,13 @@ names, the Windows installer's identity, the macOS bundle identifier and the
 Linux launcher stay stable across releases, so each package upgrades the one
 before it as the same product.
 
-Everything except signing the macOS app is built on the Linux (WSL)
-development machine. The Windows installer is compiled by Inno Setup, a
-Windows program, which WSL starts directly.
+The downloads are built in one of two places. The release workflow,
+`.github/workflows/release.yml`, builds and tries every download on GitHub's
+Linux, Windows and Mac machines, and for a pushed `v<version>` tag puts them
+into a draft release (see "Releasing" below). The same scripts also run by
+hand on the Linux (WSL) development machine, which builds everything except
+the signed macOS disk image; there the Windows installer is compiled by Inno
+Setup, a Windows program, which WSL starts directly.
 
 ## Building
 
@@ -19,19 +23,21 @@ packaging/build-all.sh --test    # the same, then try them on this machine
 packaging/build-all.sh linux     # one platform: windows, macos, linux or flatpak
 ```
 
-`build-all.sh` empties `dist/`, runs the platform scripts below, and writes
+On the development machine, `build-all.sh` empties `dist/`, runs the platform scripts below, and writes
 `dist/SHA256SUMS.txt` over everything it made. Each platform script can also
 be run on its own; it writes into `dist/` and stages its files under
 `build/packaging/`.
 
 | Script | Makes in `dist/` |
 |---|---|
-| `windows/build-windows.sh` | `Kvit_Notes-<version>-windows-x64.zip`, `Kvit_Notes-<version>-setup.exe`, `SHA256SUMS-windows.txt` |
+| `windows/build-windows.sh` | `Kvit_Notes-<version>-windows-x64.zip`, `Kvit_Notes-<version>-setup.exe`, `SHA256SUMS-windows.txt`; with `--no-installer`, the zip only |
+| `windows/installer.ps1` | on Windows: `Kvit_Notes-<version>-setup.exe`, compiled from the zip; with `-Test`, a test installer, then tries it and the zip (what the release workflow does) |
 | `macos/build-macos.sh` | on Linux: `Kvit_Notes-<version>-macos-universal.zip` (the app, unsigned); on a Mac: `Kvit_Notes-<version>-macos-universal.dmg` (signed); `SHA256SUMS-macos.txt` |
 | `linux/build-linux.sh` | `Kvit_Notes-<version>-linux-x86_64.tar.gz`, `Kvit_Notes-<version>-x86_64.AppImage`, `aur/PKGBUILD`, `SHA256SUMS-linux.txt` |
 | `flatpak/make-sources.sh` | `Kvit_Notes-<version>-flatpak-sources.tar.gz`, `flatpak/org.kvit.Notes.yaml` (run after `build-linux.sh`) |
 | `windows/test-windows.sh` | nothing; tries the zip and a test installer on Windows |
 | `linux/test-linux.sh` | nothing; runs the AppImage, the tar.gz and the AUR package's install step |
+| `macos/test-macos.sh` | nothing; on a Mac, mounts the disk image, checks the app's signature, runs the math self-test and opens a vault in the app |
 
 ## The version
 
@@ -195,10 +201,10 @@ AppImage runtime (`appimage-runtime/`).
 | Tool | Used for | Where it comes from |
 |---|---|---|
 | Go 1.27.1 | the program | the `toolchain` line of `go.mod`; Go fetches it into the module cache |
-| zig 0.16.0 | the math library (`tools/build-mathlib.sh`) | https://ziglang.org/download; here `~/.local/share/zig/0.16.0`, linked from `~/.local/bin/zig` |
+| zig 0.16.0 | the math library (`tools/build-mathlib.sh`) | https://ziglang.org/download; on the development machine `~/.local/share/zig/0.16.0`, linked from `~/.local/bin/zig`; on GitHub `tools/fetch-zig.sh`, which downloads it and checks its SHA-256 |
 | Python 3 with PyYAML | `sbom.py` | the system (`python3-yaml`) |
 | go-winres v0.3.3 | Windows resources | `go run`, from the Go module proxy |
-| Inno Setup 6 | the Windows installer | installed per user, without administrator rights, in `C:\Users\sk\AppData\Local\Programs\Inno Setup 6` (version 6.7.3); `windows/wsl.sh` also looks on the PATH and in Program Files, and `KVIT_ISCC` names another `ISCC.exe`. To install it elsewhere: https://jrsoftware.org/isdl.php or `winget install JRSoftware.InnoSetup` |
+| Inno Setup 6 | the Windows installer | installed per user, without administrator rights, in `C:\Users\sk\AppData\Local\Programs\Inno Setup 6` (version 6.7.3); `windows/wsl.sh` also looks on the PATH and in Program Files, and `KVIT_ISCC` names another `ISCC.exe`. To install it elsewhere: https://jrsoftware.org/isdl.php or `winget install JRSoftware.InnoSetup`. On GitHub, 6.7.3 from https://github.com/jrsoftware/issrc/releases, checked by SHA-256 |
 | llvm-readobj-18, llvm-lipo-18, llvm-otool-18 | checking the Windows resources; joining and checking the macOS files | the `llvm-18` package; on a Mac, Xcode's `lipo` and `otool` |
 | appimagetool and the type-2 runtime | the AppImage | downloaded by `build-linux.sh` into `packaging/.tools`, checked by SHA-256 |
 | zip, tar, gzip, appstreamcli (optional) | archives; checking the AppStream file | the system |
@@ -223,21 +229,42 @@ folders, runs the math self-test in each package's own layout, and runs the
 AUR package's install step into a scratch folder.
 
 On a Mac only: signing, `hdiutil`, notarisation and stapling, and running the
-macOS program. No Mac was available when these scripts were written, so that
-part of `macos/build-macos.sh` has not been run.
+macOS program (`macos/test-macos.sh`). No Mac was available when these
+scripts were written, so the release workflow's Mac job is the first place
+that part of `macos/build-macos.sh` runs.
+
+On GitHub, the release workflow has four jobs:
+
+| Job | Machine | What it does |
+|---|---|---|
+| `linux` | Ubuntu 24.04 | `./build.sh --test` with the math library; `linux/build-linux.sh`, `flatpak/make-sources.sh` and `windows/build-windows.sh --no-installer`; then `linux/test-linux.sh` under Xvfb, a display server without a screen |
+| `windows` | Windows Server 2022 | `windows/installer.ps1` with the `linux` job's zip, then `installer.ps1 -Test`, which runs `windows/test-windows.ps1`. The machine has no graphics card; unison draws the window in software |
+| `macos` | macOS 15, Apple silicon | `macos/build-macos.sh`, then `macos/test-macos.sh`. It signs with a Developer ID and notarises when the `release` environment has the Apple secrets of the versions built with Qt (`APPLE_DEV_ID_CERT_P12`, `APPLE_DEV_ID_CERT_PASSWORD`, `KEYCHAIN_PASSWORD`, `APPLE_NOTARY_KEY_P8`, `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER_ID`), and signs ad hoc otherwise |
+| `release` | Ubuntu 24.04 | for a tag only: a draft release with the six downloads, `SHA256SUMS.txt` over them, `PKGBUILD.aur` and `org.kvit.Notes.yaml` |
+
+Every job builds with `KVIT_REQUIRE_MATH=1`, so a math library that cannot
+be built stops it.
 
 ## Releasing
 
 1. Set `baseVersion` in `cmd/kvit-notes/version.go`, and add the release to
    `flatpak/org.kvit.Notes.metainfo.xml` (the Linux packages add an entry
    for their version when the file has none, but the Flatpak uses the file as
-   it is). Commit and tag `v<version>`.
-2. `KVIT_REQUIRE_MATH=1 packaging/build-all.sh --test` on this machine.
-3. On a Mac with the signing identity and notarisation credentials:
-   `KVIT_REQUIRE_SIGNING=1 packaging/macos/build-macos.sh` (or `--from-zip`
-   with the zip from step 2).
-4. Publish `dist/` with the disk image; publish `dist/aur/PKGBUILD` to the
-   AUR and submit `dist/flatpak/org.kvit.Notes.yaml` to Flathub.
+   it is). Commit and push `main`.
+2. On GitHub, Actions, Release, "Run workflow" on `main` with the version
+   (such as `2.0.0-rc1`). Its downloads are attached to the run; nothing is
+   released.
+3. Tag `v<version>` and push the tag. The workflow builds and tries
+   everything again and makes a draft release for the tag.
+4. Write the release notes in the draft and publish it. Then publish
+   `PKGBUILD.aur` to the AUR as `PKGBUILD`, and submit `org.kvit.Notes.yaml`
+   to Flathub.
+
+By hand instead: `KVIT_REQUIRE_MATH=1 packaging/build-all.sh --test` on the
+development machine, then on a Mac with the signing identity and
+notarisation credentials `KVIT_REQUIRE_SIGNING=1 packaging/macos/build-macos.sh`
+(or `--from-zip` with the zip from `dist/`), and publish `dist/` with the
+disk image.
 
 ## Differences from the packages of the versions built with Qt
 

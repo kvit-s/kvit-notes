@@ -14,9 +14,10 @@
 ; files of a version built with Qt that this version does not use (the
 ; [InstallDelete] section), and extends the same uninstaller.
 ;
-; packaging/windows/test-windows.sh builds a variant with its own AppId,
-; name and ProgID (the Kvit* defines below) to try the installer without
-; touching a real installation. Relative paths here are resolved against this
+; packaging/windows/installer.ps1 compiles it on Windows from the portable
+; zip, as the release workflow does. test-windows.sh and installer.ps1 -Test
+; build a variant with its own AppId, name and ProgID (the Kvit* defines
+; below) to try the installer without touching a real installation. Relative paths here are resolved against this
 ; script's folder.
 
 #ifndef KvitVersion

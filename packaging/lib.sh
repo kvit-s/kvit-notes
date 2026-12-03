@@ -98,9 +98,10 @@ go_build() {
 
 # ── The math library and its resources
 #
-# The library is built by the math agent's script, which caches its result
-# per target under build/mathlib/. Until that script exists the packages are
-# made without the library and without math-res, and the scripts say so;
+# The library is built by tools/build-mathlib.sh, which caches its result
+# per target under build/mathlib/ and needs zig on the PATH. When it cannot
+# build the library (no zig, or a compile error), the packages are made
+# without the library and without math-res, and the scripts say so;
 # KVIT_REQUIRE_MATH=1 turns that into an error, for release builds.
 math_library() {
     local target=$1 out=$2
@@ -109,7 +110,12 @@ math_library() {
         echo "NOTE: $MATHLIB_SCRIPT does not exist yet; packaging without the math library and math-res" >&2
         return 1
     fi
-    bash "$MATHLIB_SCRIPT" "$target" "$out"
+    if ! bash "$MATHLIB_SCRIPT" "$target" "$out"; then
+        [ "${KVIT_REQUIRE_MATH:-0}" = 1 ] &&
+            die "the math library for $target could not be built (the lines above say why) and KVIT_REQUIRE_MATH=1"
+        echo "NOTE: the math library for $target could not be built; packaging without it and math-res" >&2
+        return 1
+    fi
 }
 
 stage_math_res() {

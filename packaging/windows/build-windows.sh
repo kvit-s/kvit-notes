@@ -4,9 +4,16 @@
 #   Kvit_Notes-<version>-setup.exe         Inno Setup per-user installer
 #   SHA256SUMS-windows.txt                 checksums of both
 #
+#   packaging/windows/build-windows.sh                  the zip and the installer
+#   packaging/windows/build-windows.sh --no-installer   the zip only
+#
 # Runs in WSL: everything is built on Linux except the installer, which the
 # Windows program ISCC.exe (Inno Setup 6) compiles; WSL starts it directly.
-# packaging/windows/wsl.sh says where it is looked for.
+# packaging/windows/wsl.sh says where it is looked for. --no-installer leaves
+# the installer out, on a Linux machine without Windows: the release workflow
+# (.github/workflows/release.yml) builds the zip on Linux and then compiles
+# the installer from that zip on a Windows machine with
+# packaging/windows/installer.ps1.
 #
 # The installed and unzipped layout:
 #   kvit-notes.exe      the program, with its icon, version information and
@@ -26,6 +33,14 @@
 set -euo pipefail
 source "$(dirname "$0")/../lib.sh"
 source packaging/windows/wsl.sh
+
+INSTALLER=1
+for a in "$@"; do
+    case $a in
+        --no-installer) INSTALLER=0 ;;
+        *) die "unknown argument $a" ;;
+    esac
+done
 release_version
 
 STAGE_NAME=Kvit_Notes-$VERSION-windows-x64
@@ -49,7 +64,9 @@ go_build windows amd64 "$STAGE/kvit-notes.exe"
 
 # The resource table must hold the icon group, the version information and
 # the manifest, whatever changed in the resource file or the build.
-resources=$(llvm-readobj-18 --coff-resources "$STAGE/kvit-notes.exe")
+READOBJ=$(command -v llvm-readobj-18 || command -v llvm-readobj || true)
+[ -n "$READOBJ" ] || die "llvm-readobj is not installed (the llvm-18 package has llvm-readobj-18)"
+resources=$("$READOBJ" --coff-resources "$STAGE/kvit-notes.exe")
 for type in GROUP_ICON VERSIONINFO MANIFEST; do
     grep -q "^  Type: $type " <<< "$resources" ||
         die "kvit-notes.exe has no $type resource; is cmd/kvit-notes/rsrc_windows_amd64.syso there?"
@@ -81,20 +98,27 @@ echo "  dist/$STAGE_NAME.zip"
 #
 # ISCC reads the staged tree and writes the installer through WSL's
 # \\wsl.localhost share, so nothing is copied to the Windows drive.
-echo "== installer"
-ISCC=$(find_iscc)
-echo "  Inno Setup: $(win_path "$ISCC")"
-"$ISCC" /Q \
-    "/DKvitVersion=$VERSION" \
-    "/DKvitVersionNumeric=$BASE_VERSION" \
-    "/DStageDir=$(win_path "$STAGE")" \
-    "/DOutputDir=$(win_path "$DIST")" \
-    "$(win_path packaging/windows/kvit-notes.iss)" | tr -d '\r'
-[ -f "$DIST/$SETUP" ] || die "Inno Setup did not write dist/$SETUP"
-echo "  dist/$SETUP"
+ARTIFACTS=("$STAGE_NAME.zip")
+if [ "$INSTALLER" = 1 ]; then
+    echo "== installer"
+    ISCC=$(find_iscc)
+    echo "  Inno Setup: $(win_path "$ISCC")"
+    "$ISCC" /Q \
+        "/DKvitVersion=$VERSION" \
+        "/DKvitVersionNumeric=$BASE_VERSION" \
+        "/DStageDir=$(win_path "$STAGE")" \
+        "/DOutputDir=$(win_path "$DIST")" \
+        "$(win_path packaging/windows/kvit-notes.iss)" | tr -d '\r'
+    [ -f "$DIST/$SETUP" ] || die "Inno Setup did not write dist/$SETUP"
+    echo "  dist/$SETUP"
+    ARTIFACTS+=("$SETUP")
+else
+    rm -f "$DIST/$SETUP"
+    echo "== installer: left out (--no-installer)"
+fi
 
 # ── Checksums
-(cd "$DIST" && sha256_lines "$STAGE_NAME.zip" "$SETUP" > SHA256SUMS-windows.txt)
+(cd "$DIST" && sha256_lines "${ARTIFACTS[@]}" > SHA256SUMS-windows.txt)
 echo "== dist/SHA256SUMS-windows.txt"
 cat "$DIST/SHA256SUMS-windows.txt"
 [ "$MATH" = 1 ] || echo "NOTE: built without the math library and math-res"

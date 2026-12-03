@@ -1,0 +1,348 @@
+# Builds Kvit Notes' downloads for Windows, macOS and Linux on GitHub's
+# machines, tries each one there, and for a v* tag puts them into a draft
+# release.
+#
+# When it runs:
+#   - A pushed tag v<version>, such as v2.0.0-rc1: every job below, then a
+#     draft release for the tag with the downloads attached. A draft is seen
+#     only by the repository's maintainers until one of them publishes it on
+#     GitHub; this workflow never publishes anything.
+#   - "Run workflow" on the Actions tab, with a version such as 2.0.0-rc1:
+#     the same builds and tries, with the downloads attached to the run as
+#     artifacts and no release. Use it to try the packaging before tagging.
+#
+# The jobs:
+#   linux    Ubuntu 24.04: ./build.sh --test with the math library built;
+#            the Linux tar.gz, AppImage and AUR PKGBUILD; the Flatpak sources
+#            and manifest; the Windows zip, which is built on Linux as on the
+#            development machine; then packaging/linux/test-linux.sh under
+#            Xvfb, a display server without a screen.
+#   windows  Windows Server 2022: the installer, compiled from that zip with
+#            Inno Setup 6.7.3, then the zip and a test installer tried by
+#            packaging/windows/installer.ps1 -Test.
+#   macos    macOS 15 on Apple silicon: the universal app and its disk image
+#            (packaging/macos/build-macos.sh), then
+#            packaging/macos/test-macos.sh. The app is signed with a Developer
+#            ID and notarised when the "release" environment has the Apple
+#            secrets listed at that job, and otherwise signed ad hoc, which
+#            Gatekeeper refuses until the user allows the app.
+#   release  for a tag only: the draft release.
+#
+# Every package is built with KVIT_REQUIRE_MATH=1, so a math library that
+# cannot be built stops the run instead of shipping without math. The
+# version is the tag, or the version given to "Run workflow"; packaging/lib.sh
+# checks that it starts with baseVersion in cmd/kvit-notes/version.go. zig
+# comes from tools/fetch-zig.sh and Inno Setup from its GitHub release, both
+# checked by SHA-256, and the actions are pinned by commit.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build, such as 2.0.0-rc1; its three numbers must be baseVersion in cmd/kvit-notes/version.go"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Empty for a tag, whose name the packaging scripts then use.
+  KVIT_VERSION_FULL: ${{ inputs.version }}
+  KVIT_REQUIRE_MATH: "1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    name: Tests, Linux packages and the Windows zip
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # The exact toolchain go.mod names: packaging/sbom.py fails a package
+      # whose Go version differs from the one packaging/sbom.yaml lists.
+      - name: Go toolchain from go.mod
+        run: echo "GOTOOLCHAIN=$(sed -n 's/^toolchain //p' go.mod)" >> "$GITHUB_ENV"
+
+      # python3-yaml for sbom.py, llvm-18 for llvm-readobj-18 (the Windows
+      # executable's resources), appstream to check the AppStream file, and
+      # for test-linux.sh a display (Xvfb), OpenGL and X11, and FUSE to
+      # mount the AppImage.
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            python3-yaml llvm-18 zip appstream \
+            xvfb xauth libgl1 libgl1-mesa-dri libx11-6 fuse3
+          tools/fetch-zig.sh "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+
+      - name: Build and run the tests (./build.sh --test)
+        run: ./build.sh --test
+
+      - name: Linux tar.gz, AppImage and AUR package
+        run: packaging/linux/build-linux.sh
+
+      - name: Flatpak sources and manifest
+        run: packaging/flatpak/make-sources.sh
+
+      - name: Windows zip
+        run: packaging/windows/build-windows.sh --no-installer
+
+      - name: Try the Linux packages
+        run: xvfb-run -a -s '-screen 0 1920x1080x24' packaging/linux/test-linux.sh
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist-linux
+          path: dist/
+          if-no-files-found: error
+
+  windows:
+    name: Windows installer and tests
+    needs: linux
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: dist-linux
+          path: dist-linux
+
+      # The version the development machine has (packaging/README.md),
+      # installed into the job's temporary folder.
+      - name: Inno Setup 6.7.3
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.3.exe'
+          Invoke-WebRequest -UseBasicParsing -OutFile $exe `
+            -Uri 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe'
+          $sum = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant()
+          if ($sum -ne '9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732') {
+            throw "innosetup-6.7.3.exe has SHA-256 $sum, not the one recorded here"
+          }
+          $dir = Join-Path $env:RUNNER_TEMP 'InnoSetup6'
+          $p = Start-Process -FilePath $exe -Wait -PassThru -ArgumentList @(
+            '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/CURRENTUSER', "/DIR=`"$dir`"")
+          if ($p.ExitCode -ne 0) { throw "the Inno Setup installer exited with code $($p.ExitCode)" }
+          if (-not (Test-Path "$dir\ISCC.exe")) { throw "no ISCC.exe in $dir" }
+
+      - name: Installer
+        shell: pwsh
+        run: |
+          $zip = @(Get-ChildItem dist-linux -Filter 'Kvit_Notes-*-windows-x64.zip')
+          if ($zip.Count -ne 1) { throw "expected one Windows zip from the linux job, found $($zip.Count)" }
+          ./packaging/windows/installer.ps1 -Zip $zip[0].FullName -OutputDir dist `
+            -Iscc "$env:RUNNER_TEMP\InnoSetup6\ISCC.exe"
+
+      # In Windows PowerShell 5.1, as test-windows.sh runs it from WSL.
+      - name: Try the zip and a test installer
+        shell: powershell
+        run: |
+          $zip = @(Get-ChildItem dist-linux -Filter 'Kvit_Notes-*-windows-x64.zip')
+          ./packaging/windows/installer.ps1 -Zip $zip[0].FullName -OutputDir "$env:RUNNER_TEMP\windows-test" `
+            -Iscc "$env:RUNNER_TEMP\InnoSetup6\ISCC.exe" -Test
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist-windows
+          path: dist/
+          if-no-files-found: error
+
+  macos:
+    name: macOS app, disk image and tests
+    runs-on: macos-15
+    timeout-minutes: 60
+    # The Apple secrets of the versions built with Qt were kept in this
+    # environment. If it requires a reviewer, the job waits for one.
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Go toolchain from go.mod
+        run: echo "GOTOOLCHAIN=$(sed -n 's/^toolchain //p' go.mod)" >> "$GITHUB_ENV"
+
+      # PyYAML in a virtual environment, because the Mac's Python refuses
+      # packages installed into it with pip.
+      - name: Tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet 'PyYAML==6.0.3'
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          tools/fetch-zig.sh "$RUNNER_TEMP/zig" >> "$GITHUB_PATH"
+
+      # With the certificate secret, every secret must be there and valid,
+      # and the build then requires signing and notarisation
+      # (KVIT_REQUIRE_SIGNING=1). APPLE_DEV_ID_CERT_P12 is the base64 of the
+      # Developer ID Application certificate's .p12; APPLE_NOTARY_KEY_P8 is
+      # an App Store Connect API key, as PEM text or its base64. The
+      # certificate goes into a keychain made for this job and removed after.
+      - name: Apple signing credentials, when the environment has them
+        id: signing
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.APPLE_DEV_ID_CERT_P12 }}
+          P12_PASSWORD: ${{ secrets.APPLE_DEV_ID_CERT_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BUILD_CERTIFICATE_BASE64:-}" ]; then
+            echo "::warning::No APPLE_DEV_ID_CERT_P12 secret: the app is signed ad hoc and not notarised, so Gatekeeper refuses it until the user allows it."
+            echo "require=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for name in P12_PASSWORD KEYCHAIN_PASSWORD NOTARY_KEY_P8 NOTARY_KEY_ID NOTARY_ISSUER_ID; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::APPLE_DEV_ID_CERT_P12 is set but the secret behind $name is empty."
+              exit 1
+            fi
+          done
+
+          CERTIFICATE_PATH="$RUNNER_TEMP/kvit-developer-id.p12"
+          KEYCHAIN_PATH="$RUNNER_TEMP/kvit-signing.keychain-db"
+          NOTARY_KEY_PATH="$RUNNER_TEMP/kvit-notary-api-key.p8"
+          printf '%s' "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o "$CERTIFICATE_PATH"
+          if [[ "$NOTARY_KEY_P8" == *"BEGIN PRIVATE KEY"* ]]; then
+            printf '%s\n' "$NOTARY_KEY_P8" > "$NOTARY_KEY_PATH"
+          else
+            printf '%s' "$NOTARY_KEY_P8" | base64 --decode -o "$NOTARY_KEY_PATH"
+          fi
+          chmod 600 "$CERTIFICATE_PATH" "$NOTARY_KEY_PATH"
+          if ! grep -q -- '-----BEGIN PRIVATE KEY-----' "$NOTARY_KEY_PATH"; then
+            echo "::error::APPLE_NOTARY_KEY_P8 is not a PEM private key or its base64."
+            exit 1
+          fi
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import "$CERTIFICATE_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security list-keychains -d user -s "$KEYCHAIN_PATH"
+
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" |
+            awk '/"Developer ID Application:/ { print $2; exit }')
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::The certificate in APPLE_DEV_ID_CERT_P12 has no valid Developer ID Application identity."
+            security find-identity -v -p codesigning "$KEYCHAIN_PATH"
+            exit 1
+          fi
+          {
+            echo "require=1"
+            echo "identity=$IDENTITY"
+            echo "notary-key-path=$NOTARY_KEY_PATH"
+          } >> "$GITHUB_OUTPUT"
+          echo "Developer ID Application identity installed."
+
+      - name: App and disk image
+        env:
+          KVIT_REQUIRE_SIGNING: ${{ steps.signing.outputs.require }}
+          KVIT_CODESIGN_IDENTITY: ${{ steps.signing.outputs.identity }}
+          KVIT_NOTARY_KEY_PATH: ${{ steps.signing.outputs.notary-key-path }}
+          KVIT_NOTARY_KEY_ID: ${{ steps.signing.outputs.require == '1' && secrets.APPLE_NOTARY_KEY_ID || '' }}
+          KVIT_NOTARY_ISSUER_ID: ${{ steps.signing.outputs.require == '1' && secrets.APPLE_NOTARY_ISSUER_ID || '' }}
+        run: packaging/macos/build-macos.sh
+
+      - name: Remove the signing credentials
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/kvit-signing.keychain-db" 2> /dev/null || true
+          rm -f "$RUNNER_TEMP/kvit-developer-id.p12" "$RUNNER_TEMP/kvit-notary-api-key.p8"
+
+      - name: Try the disk image
+        run: packaging/macos/test-macos.sh
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist-macos
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    if: github.event_name == 'push'
+    needs: [linux, windows, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      # The downloads, the AUR PKGBUILD and the Flatpak manifest for this
+      # version (both pinned to downloads of this release), and one
+      # SHA256SUMS.txt over the downloads. A draft from an earlier run of the
+      # same tag gets the new files; a published release is never changed.
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag=$GITHUB_REF_NAME
+          version=${tag#v}
+          mkdir release
+          for f in "Kvit_Notes-$version-windows-x64.zip" \
+                   "Kvit_Notes-$version-setup.exe" \
+                   "Kvit_Notes-$version-macos-universal.dmg" \
+                   "Kvit_Notes-$version-linux-x86_64.tar.gz" \
+                   "Kvit_Notes-$version-x86_64.AppImage" \
+                   "Kvit_Notes-$version-flatpak-sources.tar.gz"; do
+            if [ ! -f "dist/$f" ]; then
+              echo "::error::dist/$f was not built"
+              exit 1
+            fi
+            cp "dist/$f" release/
+          done
+          (cd release && sha256sum -- Kvit_Notes-* > SHA256SUMS.txt)
+          cp dist/aur/PKGBUILD release/PKGBUILD.aur
+          cp dist/flatpak/org.kvit.Notes.yaml release/org.kvit.Notes.yaml
+          cat release/SHA256SUMS.txt
+
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Kvit Notes $version, built by the release workflow from commit $GITHUB_SHA
+          ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).
+
+          This is a draft: write the release notes here before publishing.
+          SHA256SUMS.txt has the SHA-256 of every download.
+          EOF
+
+          prerelease=()
+          [[ $version == *-* ]] && prerelease=(--prerelease)
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null); then
+            if [ "$draft" != true ]; then
+              echo "::error::The release $tag is already published; this workflow does not change it."
+              exit 1
+            fi
+            gh release upload "$tag" release/* --clobber
+          else
+            gh release create "$tag" release/* --draft --verify-tag "${prerelease[@]}" \
+              --title "Kvit Notes $version" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
