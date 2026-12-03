@@ -30,6 +30,7 @@ licenses/go/golang.org/x/sys/LICENSE
 licenses/go/golang.org/x/sys/PATENTS
 licenses/go/golang.org/x/text/LICENSE
 licenses/go/golang.org/x/text/PATENTS
+licenses/go/rsc.io/qr/LICENSE
 licenses/go/std/LICENSE
 licenses/go/std/PATENTS
 licenses/math-runtime/COPYING.mingw-w64

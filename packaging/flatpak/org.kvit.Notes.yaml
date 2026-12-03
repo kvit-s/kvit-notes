@@ -5,8 +5,8 @@
 # Flathub builds without network access, so every Go module comes from the
 # release asset Kvit_Notes-<version>-flatpak-sources.tar.gz, which
 # packaging/flatpak/make-sources.sh makes: vendor/ (the output of
-# `go mod vendor`, including kvit-ui and its patched typesetting, which go.mod
-# takes from ../kvit-ui) and licenses/ (the licence folder of the Linux
+# `go mod vendor`, including kvit-ui, which go.mod takes from kvit-ui's
+# repository on GitHub) and licenses/ (the licence folder of the Linux
 # packages). make-sources.sh also writes dist/flatpak/org.kvit.Notes.yaml,
 # this file with the version and that archive's digest filled in; submit that
 # copy, after setting the commit below.

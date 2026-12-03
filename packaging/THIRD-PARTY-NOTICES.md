@@ -17,13 +17,13 @@ notices`; edit the manifest, not this file.
 ## Kvit UI (kvit-ui)
 
 - **Go module:** github.com/kvit-s/kvit-ui
-- **Version:** v0.0.0-20261112064851-5faae058d552
-- **License:** MPL-2.0
-- **Origin:** https://github.com/kvit-s/kvit-ui (the Kvit component library, the same project as Kvit Notes)
-- **Files:** compiled into the kvit-notes executable
-- **License text:** the module's LICENSE, shipped as go/github.com/kvit-s/kvit-ui/LICENSE
+- **Version:** v0.0.0-20261203171925-ae883a83ba99
+- **License:** MPL-2.0 AND (Unlicense OR BSD-3-Clause)
+- **Origin:** https://github.com/kvit-s/kvit-ui (the Kvit component library, the same project as Kvit Notes). It includes a modified copy of go-text's fontscan package from go-text/typesetting v0.3.5, in text/internal/fontscan, under go-text's licence (Unlicense OR BSD-3-Clause); the change is text/internal/fontscan/face-loader.patch, described in text/internal/fontscan/KVIT-PATCH.md
+- **Files:** compiled into the kvit-notes executable, with the stylesheet, scripts and page templates of its phone package (phone/static, phone/templates), which it wrote itself
+- **License text:** the module's LICENSE, shipped as go/github.com/kvit-s/kvit-ui/LICENSE; the fontscan copy's licence is text/internal/fontscan/LICENSE in the module, the same text as go-text's LICENSE, shipped as go/github.com/go-text/typesetting/LICENSE
 - **Ships in:** windows, macos, linux
-- **Obligations:** None beyond MPL-2.0.
+- **Obligations:** None beyond MPL-2.0 for kvit-ui's own code; for the fontscan copy, none under the Unlicense, and go-text's BSD-3-Clause notice is shipped as well.
 
 ## Application icon and artwork
 
@@ -48,7 +48,7 @@ notices`; edit the manifest, not this file.
 ## unison
 
 - **Go module:** github.com/richardwilkes/unison
-- **Version:** v0.108.0
+- **Version:** v0.108.1
 - **License:** MPL-2.0
 - **Origin:** https://github.com/richardwilkes/unison
 - **Files:** compiled into the kvit-notes executable, with its embedded SVG images (resources/images); its embedded fonts are listed separately below
@@ -111,12 +111,12 @@ notices`; edit the manifest, not this file.
 - **Ships in:** linux
 - **Obligations:** Reproduce the copyright notice in binary distributions.
 
-## go-text typesetting (Kvit's patched copy)
+## go-text typesetting
 
 - **Go module:** github.com/go-text/typesetting
-- **Version:** github.com/kvit-s/kvit-ui/third_party/typesetting v0.0.0-20261112064851-5faae058d552
+- **Version:** v0.3.5
 - **License:** Unlicense OR BSD-3-Clause
-- **Origin:** https://github.com/go-text/typesetting v0.3.5, with Kvit's patch kvit-ui/third_party/typesetting-fontscan-face-loader.patch
+- **Origin:** https://github.com/go-text/typesetting (go-text's own release, unmodified; kvit-ui's modified copy of its fontscan package is listed under Kvit UI)
 - **Files:** compiled into the kvit-notes executable
 - **License text:** the module's LICENSE, shipped as go/github.com/go-text/typesetting/LICENSE
 - **Ships in:** windows, macos, linux
@@ -207,6 +207,17 @@ notices`; edit the manifest, not this file.
 - **Origin:** https://go.googlesource.com/text
 - **Files:** compiled into the kvit-notes executable
 - **License text:** the module's LICENSE and PATENTS, shipped in go/golang.org/x/text/
+- **Ships in:** windows, macos, linux
+- **Obligations:** Reproduce the copyright notice in binary distributions.
+
+## qr
+
+- **Go module:** rsc.io/qr
+- **Version:** v0.2.0
+- **License:** BSD-3-Clause
+- **Origin:** https://github.com/rsc/qr
+- **Files:** compiled into the kvit-notes executable (the Phone section of kvit-ui's settings, phonesettings.go, shows the pages' address as a QR code made with it)
+- **License text:** the module's LICENSE, shipped as go/rsc.io/qr/LICENSE
 - **Ships in:** windows, macos, linux
 - **Obligations:** Reproduce the copyright notice in binary distributions.
 

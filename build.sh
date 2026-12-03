@@ -69,17 +69,6 @@ if [ $updategh = 1 ]; then
     module=github.com/kvit-s/kvit-ui
     before=$(go list -m -f '{{.Version}}' $module)
     go get $module@main
-    # go get leaves the replace line for kvit-ui's patched go-text alone. It
-    # moves only when the patched copy's content changed (its go.sum hash),
-    # since its version changes with every kvit-ui commit.
-    typesetting=$module/third_party/typesetting
-    pinned=$(go list -m -f '{{.Replace.Version}}' github.com/go-text/typesetting)
-    latest=$(go mod download -json "$typesetting@main" | sed -n 's/^[[:space:]]*"Version": "\(.*\)",$/\1/p')
-    sum() { go mod download -json "$typesetting@$1" | sed -n 's/^[[:space:]]*"Sum": "\(.*\)",$/\1/p'; }
-    if [ "$(sum "$pinned")" != "$(sum "$latest")" ]; then
-        go mod edit -replace "github.com/go-text/typesetting=$typesetting@$latest"
-        echo "go-text (kvit-ui's patched copy): ${pinned##*-} -> ${latest##*-}"
-    fi
     go mod tidy
     count() { if [ "$1" = 1 ]; then echo "1 $2"; else echo "$1 ${2}s"; fi; }
     # A pseudo-version ends in the commit's first twelve characters.
@@ -89,12 +78,13 @@ if [ $updategh = 1 ]; then
     else
         echo "kvit-ui: ${before##*-} -> ${after##*-}"
     fi
-    # The packages' list of their parts names both at the versions go.mod
-    # takes, since packaging checks it against each program
-    # (packaging/sbom.py check), and the notices are written from it.
-    replaced=$(go list -m -f '{{.Replace.Path}} {{.Replace.Version}}' github.com/go-text/typesetting)
+    # The packages' list of their parts names kvit-ui and go-text at the
+    # versions go.mod takes (kvit-ui may ask for a later go-text), since
+    # packaging checks it against each program (packaging/sbom.py check),
+    # and the notices are written from it.
+    gotext=$(go list -m -f '{{.Version}}' github.com/go-text/typesetting)
     sed -e "/^    go_module: github.com\/kvit-s\/kvit-ui$/{n;s|^    version: .*|    version: $after|;}" \
-        -e "/^    go_module: github.com\/go-text\/typesetting$/{n;s|^    version: .*|    version: $replaced|;}" \
+        -e "/^    go_module: github.com\/go-text\/typesetting$/{n;s|^    version: .*|    version: $gotext|;}" \
         packaging/sbom.yaml > packaging/sbom.yaml.new
     mv packaging/sbom.yaml.new packaging/sbom.yaml
     if python3 -c 'import yaml' 2>/dev/null; then

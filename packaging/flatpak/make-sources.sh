@@ -3,8 +3,8 @@
 # fetches before it builds without network access:
 #   dist/Kvit_Notes-<version>-flatpak-sources.tar.gz, one top folder holding
 #     vendor/     every Go module the program is built from, as `go mod vendor`
-#                 writes it, including kvit-ui and the patched typesetting that
-#                 go.mod takes from kvit-ui's repository on GitHub
+#                 writes it, including kvit-ui, which go.mod takes from
+#                 kvit-ui's repository on GitHub
 #     licenses/   the licence folder of the Linux packages
 #   dist/flatpak/org.kvit.Notes.yaml, the manifest with this version and the
 #     archive's digest filled in (the git commit is set when the tag exists)

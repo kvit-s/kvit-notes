@@ -107,11 +107,10 @@ not run the tests, so run `./build.sh --test` before committing work
   a change in kvit-ui reaches this repository only after it is pushed and
   `go.mod` is moved to it, which `./build.sh --update-gh` does (with any
   other option, before it); a plain build never moves it. The option runs
-  `go get github.com/kvit-s/kvit-ui@main`, moves the `replace` line for
-  kvit-ui's patched go-text when that copy's content changed (`go get`
-  leaves the line alone, and Go reads it only from this repository's
-  `go.mod`, so keep it), and runs `go mod tidy`. It writes both versions
-  into `packaging/sbom.yaml`, which packaging checks against each program,
+  `go get github.com/kvit-s/kvit-ui@main` and `go mod tidy`. `go.mod` has
+  no `replace` line: kvit-ui keeps its one patched go-text package inside
+  its own module, so go-text is go-text's own release. It writes the
+  versions of kvit-ui and go-text into `packaging/sbom.yaml`, which packaging checks against each program,
   and rewrites `packaging/THIRD-PARTY-NOTICES.md` from it. It then names
   commits in `../kvit-ui` that are not on GitHub, and uncommitted changes
   there, since no build can have them.
