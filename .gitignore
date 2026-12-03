@@ -4,3 +4,11 @@ build/
 # scripts download (appimagetool, the AppImage runtime).
 dist/
 packaging/.tools/
+
+# Local working material kept in this tree for convenience and never
+# committed: launch, marketing and business planning, draft post copy,
+# notes on experiments. This repository is public, and this entry is the
+# only thing keeping that material out of a public commit, so do not add
+# exceptions under it. Requests to other projects and their results go in
+# requests/, which is committed.
+/planning/

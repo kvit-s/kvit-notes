@@ -22,6 +22,8 @@ Kvit component library (`~/kvit-ui`).
 | `tools/tray-check.ps1` | Opens the tray icon's menu, chooses a line and clicks the icon by posting to the app's own windows while `kvit-notes --tray-check` runs, and says where the shell has the icon |
 | `tools/build-mathlib.sh` | Builds the math library for one platform with zig's C++ compiler, rebuilding it only when its sources change |
 | `tools/roundtrip` | Reads Markdown files through the editor's parser and serializer and reports which come back changed, without writing them |
+| `tools/remove-planning-from-history.sh` | Removes `planning/` from every commit of every branch, should it reach a commit again, and has Kvit Works map the old commits to the new ones. Run by hand in the project folder, never in a track's copy; its first lines say when. It prints the force-push without running it |
+| `requests` | Requests this repository sent to another Kvit project, such as kvit-ui, each with its result beside it as `<name>-result.md`. A new request to another project is written here |
 
 The editor started as a port of the Shirei prototype in `~/kvit-shirei`
 (`model.go`, `inline.go`, `doc.go` nearly unchanged; the drawing and input
@@ -126,3 +128,9 @@ not run the tests, so run `./build.sh --test` before committing work
   typography. `TestSourceRules` checks the source.
 - **History.** Commit on `main` and keep it linear, with no branches and no
   merge commits.
+- **The repository is public, and `planning/` is never committed.** It is
+  ignored, and holds local working material: launch, marketing and business
+  planning and notes on experiments. Strategy documents never go into this
+  repository or its history. Never add an exception for `planning/` to
+  `.gitignore`, and never write a request to another project there, since
+  its result would be saved beside it and never committed.
