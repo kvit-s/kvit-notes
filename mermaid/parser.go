@@ -419,9 +419,10 @@ func Parse(source string) ParseResult {
 	}
 
 	// Group the tokens into statements at each separator.
+	tokens, trailingComments := lexFlow(bodyRunes)
 	var statements [][]Token
 	var current []Token
-	for _, t := range LexRunes(bodyRunes) {
+	for _, t := range tokens {
 		if t.Kind == TokenSep {
 			if len(current) > 0 {
 				statements = append(statements, current)
@@ -461,8 +462,17 @@ func Parse(source string) ParseResult {
 		}
 	}
 
-	fp := flowParser{r: &result, ast: &result.Flowchart, base: bodyOffset}
+	fp := flowParser{r: &result, ast: &result.Flowchart, base: bodyOffset, src: bodyRunes}
 	fp.run(statements, headerStatement, frontTitle)
+	fp.checkTrailingComments(tokens, statements, trailingComments)
+	// mermaid.js stops at the first thing it cannot read, and a caller that
+	// shows one error shows the first, so the errors go in source order.
+	slices.SortStableFunc(result.Diagnostics, func(a, b Diagnostic) int {
+		if a.Line != b.Line {
+			return a.Line - b.Line
+		}
+		return a.Column - b.Column
+	})
 	parsePosLines(bodyRunes, bodyOffset, &result)
 
 	if len(result.Flowchart.Nodes) == 0 {
@@ -475,9 +485,10 @@ func Parse(source string) ParseResult {
 type flowParser struct {
 	r             *ParseResult
 	ast           *FlowchartAst
-	subgraphStack []int // indexes into ast.Subgraphs
-	base          int   // where the body starts in the source
-	stmtSpan      Span  // the statement being read
+	subgraphStack []int  // indexes into ast.Subgraphs
+	base          int    // where the body starts in the source
+	src           []rune // the body
+	stmtSpan      Span   // the statement being read
 	edgeCount     int
 	nodeCapWarned bool
 	edgeCapWarned bool
@@ -485,6 +496,79 @@ type flowParser struct {
 
 func (p *flowParser) diag(line, column int, message string, severity Severity) {
 	p.r.diag(line, column, message, severity)
+}
+
+// reportFault reports the label fault of t, a token on one line, as an error
+// where mermaid.js stops reading it.
+func (p *flowParser) reportFault(t Token, kind labelKind) {
+	if t.fault == nil {
+		return
+	}
+	p.diag(t.Line, t.Column+t.fault.offset-t.Offset, t.fault.message(kind), SeverityError)
+}
+
+// checkNodeWord reports a node id that flow.jison reads as a keyword. t is
+// the word token and word the id in it.
+func (p *flowParser) checkNodeWord(t Token, word string) {
+	next := rune(0)
+	if end := t.Offset + runeLen(word); end < len(p.src) {
+		next = p.src[end]
+	}
+	if kw, ok := reservedNodeWord(word, next); ok {
+		p.diag(t.Line, t.Column, reservedNodeMessage(word, kw), SeverityError)
+	}
+}
+
+// checkTrailingComments reports each `%%` comment written after a statement
+// on its line, which mermaid.js reads as more of the statement. The
+// statements whose last part takes any text (a subgraph's title without
+// brackets, classDef, style and linkStyle styles, a direction, the
+// accessibility title and description) read it as text; any other statement,
+// and the one after a `;`, fails.
+func (p *flowParser) checkTrailingComments(tokens []Token, statements [][]Token, comments []Token) {
+	for _, c := range comments {
+		// The token just before the comment.
+		var before *Token
+		for i := range tokens {
+			if tokens[i].Offset >= c.Offset {
+				break
+			}
+			before = &tokens[i]
+		}
+		if before != nil && before.Kind != TokenSep && p.statementTakesText(statements, before.Offset) {
+			continue
+		}
+		p.diag(c.Line, c.Column, trailingCommentMessage, SeverityError)
+	}
+}
+
+// statementTakesText reports whether the statement holding the token at
+// offset ends in text that runs to the end of its line.
+func (p *flowParser) statementTakesText(statements [][]Token, offset int) bool {
+	for _, st := range statements {
+		if len(st) == 0 || st[0].Offset > offset || st[len(st)-1].Offset < offset {
+			continue
+		}
+		head := st[0]
+		if head.Kind != TokenWord {
+			return false
+		}
+		switch kw := head.Text; {
+		case kw == "subgraph":
+			for _, t := range st {
+				if t.Kind == TokenShape {
+					return false // `subgraph id [title]` ends at its `]`
+				}
+			}
+			return true
+		case kw == "classDef" || kw == "style" || kw == "linkStyle" || kw == "direction":
+			return true
+		case strings.HasPrefix(kw, "accTitle") || strings.HasPrefix(kw, "accDescr"):
+			return true
+		}
+		return false
+	}
+	return false
 }
 
 // ensureNode is the index of the node id, added if it is new, or -1 past the
@@ -632,10 +716,12 @@ func (p *flowParser) parseGroup(st []Token, idx *int) []string {
 			word = word[:trip]
 		}
 		*idx++
+		p.checkNodeWord(t, word)
 		ni := p.ensureNode(word, t)
 		// A shape and label straight after the id.
 		if *idx < len(st) && st[*idx].Kind == TokenShape {
 			sh := st[*idx]
+			p.reportFault(sh, nodeLabel)
 			if ni >= 0 {
 				label := sh.Text
 				shape := sh.Shape
@@ -715,6 +801,7 @@ func (p *flowParser) parseChain(st []Token, start int) {
 		}
 		edge := st[idx]
 		idx++
+		p.reportFault(edge, edgeLabel)
 		label := edge.EdgeLabel
 		// A pipe label `-->|text|` after the link.
 		pipeSpan := NoSpan
@@ -722,9 +809,15 @@ func (p *flowParser) parseChain(st []Token, start int) {
 			pipeStart := st[idx].Offset
 			idx++
 			var parts []string
+			markdown := false
 			for idx < len(st) && st[idx].Kind != TokenPipe {
-				if st[idx].Kind == TokenWord || st[idx].Kind == TokenShape {
+				switch st[idx].Kind {
+				case TokenWord, TokenShape:
 					parts = append(parts, st[idx].Text)
+				case TokenEdgeLabel:
+					p.reportFault(st[idx], edgeLabel)
+					parts = append(parts, st[idx].Text)
+					markdown = true
 				}
 				idx++
 			}
@@ -732,7 +825,13 @@ func (p *flowParser) parseChain(st []Token, start int) {
 				pipeSpan = Span{Start: p.base + pipeStart, Length: st[idx].Offset + 1 - pipeStart}
 				idx++ // the closing pipe
 			}
-			label = stripQuotePair(strings.Join(parts, " "), '"')
+			var quoted bool
+			label, quoted = cutPair(strings.Join(parts, " "), '"')
+			// A Markdown string "`text`" keeps its backticks after the quotes
+			// go; its text is taken as plain text.
+			if s, ok := cutPair(label, '`'); ok && quoted && markdown {
+				label = trimSpace(s)
+			}
 		}
 		right := p.parseGroup(st, &idx)
 		if len(right) == 0 {
@@ -809,12 +908,25 @@ func (p *flowParser) parseStatement(st []Token) {
 				sg.Title = stripQuotePair(strings.Join(words, " "), '"')
 			}
 			if idx < len(st) && st[idx].Kind == TokenShape {
-				sg.Title = st[idx].Text
+				sh := st[idx]
+				sg.Title = sh.Text
+				if sh.Shape != ShapeRect {
+					// flow.jison takes only `[…]` after a subgraph's id.
+					open := p.src[sh.Offset]
+					p.diag(sh.Line, sh.Column, (&labelFault{kind: faultUnquoted, char: open}).message(subgraphTitle), SeverityError)
+				} else {
+					p.reportFault(sh, subgraphTitle)
+				}
 			}
 			p.ast.Subgraphs = append(p.ast.Subgraphs, sg)
 			p.subgraphStack = append(p.subgraphStack, len(p.ast.Subgraphs)-1)
 			return
 		case kw == "end":
+			if len(st) > 1 {
+				// `end --> B`: flow.jison closes a subgraph at `end` and
+				// cannot read a link after it.
+				p.diag(head.Line, head.Column, reservedNodeMessage("end", "end"), SeverityError)
+			}
 			if len(p.subgraphStack) == 0 {
 				p.diag(head.Line, head.Column, "`end` without a matching `subgraph`", SeverityError)
 			} else {

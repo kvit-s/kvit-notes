@@ -524,6 +524,10 @@ func SetNodeLabel(source, nodeID, newLabel string) EditResult {
 	if refuse {
 		return editFail("Labels cannot contain a double quote")
 	}
+	if newLabel == "" {
+		// `A[""]` is a label mermaid.js cannot read.
+		return editFail("Labels cannot be empty")
+	}
 	var out []rune
 	switch {
 	case n.LabelInShapeData && n.LabelSpan.Valid():
@@ -572,6 +576,15 @@ func SetNodeShape(source, nodeID string, shape NodeShape) EditResult {
 	switch {
 	case n.ShapeSpan.Valid() && n.LabelSpan.Valid():
 		rawLabel := spanOf(ctx.source, n.LabelSpan)
+		// The brackets decide which characters end a label (a `|` is text
+		// between `[/` and `/]` and not between `[` and `]`), so a label
+		// that the new brackets would cut short is put in quotes.
+		written := []rune(open + rawLabel + close)
+		openLen, closeLen := runeLen(open), runeLen(close)
+		if checkShapeLabel(written, openLen, len(written)-closeLen, len(written), shape, nil) != nil &&
+			!strings.Contains(rawLabel, `"`) {
+			rawLabel = `"` + trimSpace(rawLabel) + `"`
+		}
 		out = replaceRunes(ctx.source, n.ShapeSpan.Start, n.ShapeSpan.Length, open+rawLabel+close)
 	case n.IDSpan.Valid():
 		if shape == ShapeRect {
@@ -604,8 +617,13 @@ func RenameNode(source, oldID, newID string) EditResult {
 	if !nodeIDPattern.MatchString(newID) {
 		return editFail("Node ids use letters, digits, `_`, and `-`")
 	}
-	if slices.Contains(reservedIDs, newID) {
-		return editFail(fmt.Sprintf("`%s` is a reserved word", newID))
+	id := strings.TrimSuffix(newID, "\n")
+	if slices.Contains(reservedIDs, id) {
+		return editFail(fmt.Sprintf("`%s` is a reserved word", id))
+	}
+	// flow.jison reads a keyword at the start of an id, as in `end-x`.
+	if kw, ok := reservedNodeWord(id, 0); ok {
+		return editFail(fmt.Sprintf("`%s` begins with the reserved word `%s`", id, kw))
 	}
 	if ctx.findNode(newID) != nil {
 		return editFail("A node named " + newID + " already exists")

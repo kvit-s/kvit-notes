@@ -586,6 +586,10 @@ func (p *classParser) run(body string) {
 			continue
 		}
 		p.curSpan = Span{Start: p.base + lineOffset[li] + leadingSpaces(raw), Length: runeLen(probe)}
+		inBody := len(p.scopes) > 0 && p.scopes[len(p.scopes)-1].kind == classBodyScope
+		if !inBody && classLineHasSemicolon(raw) {
+			p.diag(li+1, classSemicolonMessage, SeverityError)
+		}
 		p.parseStatement(probe, li+1)
 	}
 

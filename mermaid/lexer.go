@@ -16,6 +16,7 @@ const (
 	TokenPipe                       // `|`, around an edge label
 	TokenAmp                        // `&`, between the nodes of a list
 	TokenSep                        // the end of a statement: a line break or `;`
+	TokenEdgeLabel                  // the text between an edge's two `|`, as written; Text is it trimmed
 )
 
 // Token is one token of a flowchart's source. Shape brackets and links are
@@ -44,6 +45,11 @@ type Token struct {
 	Invisible  bool // a `~~~` link
 	MinLen     int
 	EdgeLabel  string // an inline `-- text -->` label; a `|text|` label is separate
+
+	// fault is set when mermaid.js cannot read the label of a shape, an
+	// edge label token or an edge's inline label. The parser reports it
+	// where the token is used as a label.
+	fault *labelFault
 }
 
 func newToken(kind TokenKind) Token {
@@ -87,9 +93,16 @@ func Lex(source string) []Token {
 
 // LexRunes is Lex on a source already split into runes.
 func LexRunes(src []rune) []Token {
-	l := &lexer{src: src, line: 1}
+	tokens, _ := lexFlow(src)
+	return tokens
+}
+
+// lexFlow is LexRunes that also gives the `%%` comments written after
+// something else on their line, which mermaid.js reads as diagram text.
+func lexFlow(src []rune) (tokens, trailingComments []Token) {
+	l := &lexer{src: src, line: 1, quotes: attributeQuotes(src)}
 	l.run()
-	return l.tokens
+	return l.tokens, l.trailingComments
 }
 
 type lexer struct {
@@ -99,6 +112,9 @@ type lexer struct {
 	line      int
 	lineStart int
 	inPipe    bool // between `|` and `|` a `>` is label text, not a shape
+
+	quotes           quoteSet // the quotes mermaid.js does not read as quotes
+	trailingComments []Token  // `%%` comments after a statement, as TokenWord
 }
 
 // at is the rune at i, or 0 past the end.
@@ -173,6 +189,9 @@ func (l *lexer) run() {
 		if l.matchComment() || l.matchBraceBlock() {
 			continue
 		}
+		if c == '|' && l.matchEdgeLabel() {
+			continue
+		}
 		if c == '|' || c == '&' {
 			kind := TokenPipe
 			if c == '&' {
@@ -204,9 +223,66 @@ func (l *lexer) matchComment() bool {
 	if l.at(l.pos) != '%' || l.at(l.pos+1) != '%' {
 		return false
 	}
+	// A comment after a statement on the same line is not a comment to
+	// mermaid.js, which removes only lines that start with `%%`. A directive
+	// `%%{…}%%` it removes wherever it is.
+	if l.at(l.pos+2) != '{' && strings.TrimSpace(string(l.src[l.lineStart:l.pos])) != "" {
+		t := newToken(TokenWord)
+		t.Line = l.line
+		t.Column = l.column()
+		t.Offset = l.pos
+		t.Length = 2
+		l.trailingComments = append(l.trailingComments, t)
+	}
 	for l.pos < len(l.src) && l.src[l.pos] != '\n' {
 		l.pos++
 	}
+	return true
+}
+
+// matchEdgeLabel reads an edge's `|text|` label as three tokens: the two
+// pipes and the text between them, which is read as flow.jison reads it: a
+// `;`, a `>` or a bracket inside it is text, and a `|` inside quotes does not
+// close it. A label not closed on its line is left to the ordinary rules.
+func (l *lexer) matchEdgeLabel() bool {
+	prev := l.last()
+	if l.inPipe || prev == nil || prev.Kind != TokenEdge {
+		return false
+	}
+	start := l.pos + 1
+	end := -1
+	inQuote := false
+	for i := start; i < len(l.src) && l.src[i] != '\n' && l.src[i] != '\r'; i++ {
+		if l.quotes.isQuote(l.src, i) {
+			inQuote = !inQuote
+		} else if !inQuote && l.src[i] == '|' {
+			end = i
+			break
+		}
+	}
+	if end < 0 {
+		return false
+	}
+	pipe := func(at int) Token {
+		t := newToken(TokenPipe)
+		t.Line = l.line
+		t.Column = at - l.lineStart + 1
+		t.Offset = at
+		t.Length = 1
+		return t
+	}
+	l.tokens = append(l.tokens, pipe(l.pos))
+	t := newToken(TokenEdgeLabel)
+	t.Text = trimSpace(string(l.src[start:end]))
+	t.Line = l.line
+	t.Column = start - l.lineStart + 1
+	t.Offset = start
+	t.Length = end - start
+	t.LabelOffset = start
+	t.LabelLength = end - start
+	t.fault = checkLabelText(l.src, start, end, textState, l.quotes)
+	l.tokens = append(l.tokens, t, pipe(end))
+	l.pos = end + 1
 	return true
 }
 
@@ -258,6 +334,7 @@ func (l *lexer) matchShape() bool {
 			label = trimSpace(s)
 		}
 		t := newToken(TokenShape)
+		t.fault = checkShapeLabel(l.src, contentStart, found, found+len(b.close), b.shape, l.quotes)
 		t.Shape = b.shape
 		t.Text = label
 		t.Line = l.line
@@ -394,6 +471,7 @@ func (l *lexer) matchEdge() bool {
 	firstRunEnd := i
 
 	inlineLabel := ""
+	var inlineFault *labelFault
 	arrowEnd := false
 	save := i
 	if i < n && (src[i] == ' ' || src[i] == '\t') {
@@ -437,6 +515,11 @@ func (l *lexer) matchEdge() bool {
 		text := trimSpace(string(src[textStart:textEnd]))
 		if run2 > textEnd && hasHead && text != "" {
 			inlineLabel = text
+			textStop := textEnd
+			for textStop > textStart && unicode.IsSpace(src[textStop-1]) {
+				textStop--
+			}
+			inlineFault = checkLabelText(src, textStart, textStop, edgeTextState, l.quotes)
 			i = run2 + 1
 			arrowEnd = true
 			firstRunEnd = run2 // stroke and length are read from the whole link
@@ -491,6 +574,7 @@ func (l *lexer) matchEdge() bool {
 	t.ArrowEnd = arrowEnd
 	t.MinLen = minLen
 	t.EdgeLabel = inlineLabel
+	t.fault = inlineFault
 	l.tokens = append(l.tokens, t)
 	l.pos = i
 	return true
