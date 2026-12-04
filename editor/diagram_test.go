@@ -217,13 +217,16 @@ func TestDiagramResetSceneDropsLastGood(t *testing.T) {
 	})
 
 	// A reset with a valid source renders it again rather than leaving the
-	// canvas empty.
+	// canvas empty. The scene is looked at in the same turn of the event
+	// loop as the reset: the render it starts is a cache hit, and its
+	// result can be taken in before a later s.Do runs.
 	setText(s, e, i, good)
 	waitRendered(s, e, i)
-	s.Do(func() { readCanvas(e, i).resetScene() })
 	s.Do(func() {
-		if readCanvas(e, i).hasScene {
-			t.Error("the reset kept the scene")
+		c := readCanvas(e, i)
+		c.resetScene()
+		if c.hasScene || !c.rendering {
+			t.Errorf("after the reset: scene %t, rendering %t", c.hasScene, c.rendering)
 		}
 	})
 	waitRendered(s, e, i)

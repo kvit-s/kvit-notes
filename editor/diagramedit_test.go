@@ -98,6 +98,44 @@ func TestDiagramDragNodeArranges(t *testing.T) {
 	}
 }
 
+// A dragged node lines up with the nearest centre line it is let go less
+// than dragGuide from, on either side, wherever the line falls on the grid,
+// and otherwise goes onto the grid. B's line at 129.5 is where Windows'
+// fonts put it in the test above.
+func TestDragSnapMeasuresFromThePointer(t *testing.T) {
+	c := &diagramCanvas{scene: diagram.Scene{Shapes: []diagram.Shape{
+		{Rect: diagram.Rect{X: 16, Y: 111, W: 51, H: 37}, NodeID: "B"}, // centre 41.5, 129.5
+		{Rect: diagram.Rect{X: 97, Y: 111, W: 60, H: 37}, NodeID: "C"}, // 127, 129.5
+		{Rect: diagram.Rect{X: 40, Y: 300, W: 10, H: 40}, NodeID: "D"}, // 45, 320
+	}}}
+	x := func(p diagram.Point) float64 { return p.X }
+	y := func(p diagram.Point) float64 { return p.Y }
+	for _, tc := range []struct {
+		node   string
+		v      float64
+		along  func(diagram.Point) float64
+		want   float64
+		onLine bool
+	}{
+		{"C", 129.5, y, 129.5, true},
+		{"C", 134.5, y, 129.5, true}, // 5 below B's line, where the grid has 136, 6.5 from it
+		{"C", 135.4, y, 129.5, true},
+		{"C", 124, y, 129.5, true},
+		{"C", 135.5, y, 136, false}, // 6 below: the grid
+		{"C", 123.5, y, 120, false}, // 6 above
+		{"C", 200, y, 200, false},
+		{"C", 44, x, 45, true},   // B's line is 2.5 away, D's 1
+		{"C", 40, x, 41.5, true}, // B's 1.5, D's 5
+		{"C", 53, x, 56, false},
+		{"B", 38, x, 40, false}, // B's own line, 3.5 away, does not count
+	} {
+		got, on := c.dragSnap(tc.node, tc.v, tc.along)
+		if got != tc.want || on != tc.onLine {
+			t.Errorf("%s let go at %g goes to %g (on a line %t), want %g (%t)", tc.node, tc.v, got, on, tc.want, tc.onLine)
+		}
+	}
+}
+
 // Reset layout takes the pos line out and restores the source exactly.
 func TestDiagramResetLayout(t *testing.T) {
 	src := "flowchart TD\n  A --> B"

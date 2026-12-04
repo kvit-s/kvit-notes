@@ -100,8 +100,11 @@ not run the tests, so run `./build.sh --test` before committing work
 - **cgo is always off,** and every build must stay cross-compilable.
 - **The math library needs zig.** Every build runs `tools/build-mathlib.sh`, which compiles MicroTeX with `zig c++` into `build/libkvitmath.so` (and, with `--cross`, `kvitmath.dll` and `libkvitmath.dylib` with a `math-res`
   folder into each `build/<os>-<arch>/`; with `--win`, beside the program).
-  Without zig on the PATH the build stops. The program without the library
-  runs with math off: formulas show as their TeX.
+  Without zig on the PATH, `--cross` and `--win` stop, while a plain build
+  warns and goes on: its program and the math tests use a library an earlier
+  build left in `build/`, which may be older than its sources, and without
+  one the math tests skip. The program without the library runs with math
+  off: formulas show as their TeX.
 
 ## Conventions
 

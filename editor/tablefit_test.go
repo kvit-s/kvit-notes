@@ -8,6 +8,7 @@ package editor
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -220,20 +221,41 @@ func TestTwelveLongColumnsOverflowTheirRoom(t *testing.T) {
 	})
 }
 
+// pathTable is fitPath with its note said again as many times as it takes
+// to be wider on one line, in the fonts the test is given, than the widest
+// room, so that the note cannot fit in any room. Said once, the note is 780
+// px on Linux and 735 px in Windows' Segoe UI, which fits in the 779 px a
+// 1,220 px room leaves it there.
+func pathTable(t *testing.T, e *Editor) string {
+	t.Helper()
+	const note = "Written from Kvit Works for the agent working in kvit-notes, with the checks the owner asked for and what is left out"
+	if !strings.Contains(fitPath, note) {
+		t.Error("fitPath's note is not the one pathTable says again")
+		return fitPath
+	}
+	md, long := fitPath, note
+	for naturalWidth(e, md, 3) <= e.px(slices.Max(fitRooms)) {
+		long += " " + note
+		md = strings.Replace(fitPath, note, long, 1)
+	}
+	return md
+}
+
 // A long path is one piece: its column is at least as wide as the path, so
 // the path and the short columns beside it stay on one line while the note
 // wraps.
 func TestAFittedPathStaysWhole(t *testing.T) {
 	s, e := fitEditor(t, Embedding{NoGutter: true, FitTables: true, ScrollTables: true})
 	s.Do(func() {
+		md := pathTable(t, e)
 		for _, room := range fitRooms {
 			name := fmt.Sprintf("path at %v", room)
-			g := fitted(e, fitPath, room)
+			g := fitted(e, md, room)
 			checkOneLine(t, name, g, 0, 1, 2)
 			if !columnWraps(g, 3) {
 				t.Errorf("%s: the note does not wrap at %v px", name, g.cols[3])
 			}
-			checkNotStretched(t, name, e, fitPath, g)
+			checkNotStretched(t, name, e, md, g)
 		}
 	})
 }

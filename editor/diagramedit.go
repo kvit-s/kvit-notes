@@ -210,34 +210,43 @@ func (e *Editor) diagramDrag(where geom.Point) {
 	}
 }
 
-// dragNodeTo moves a dragged node's place to follow the pointer: on the
-// grid, and then onto the centre line of any node it comes near, noting
-// that line as a guide.
+// dragNodeTo moves a dragged node's place to follow the pointer: onto the
+// centre line of a node it comes near, noting that line as a guide, and
+// otherwise onto the grid, each way on its own.
 func (e *Editor) dragNodeTo(c *diagramCanvas, pan *diagramPan, pointer diagram.Point) {
-	x := pan.origin.X + pointer.X - pan.grab.X
-	y := pan.origin.Y + pointer.Y - pan.grab.Y
-	x = math.Round(x/dragGrid) * dragGrid
-	y = math.Round(y/dragGrid) * dragGrid
+	x, onX := c.dragSnap(pan.node, pan.origin.X+pointer.X-pan.grab.X, func(p diagram.Point) float64 { return p.X })
+	y, onY := c.dragSnap(pan.node, pan.origin.Y+pointer.Y-pan.grab.Y, func(p diagram.Point) float64 { return p.Y })
 	pan.guideXs, pan.guideYs = pan.guideXs[:0], pan.guideYs[:0]
-	for _, sh := range c.scene.Shapes {
-		if sh.NodeID == "" || sh.NodeID == pan.node {
-			continue
-		}
-		other := sh.Rect.Center()
-		if math.Abs(other.X-x) < dragGuide {
-			x = other.X
-			if !slices.Contains(pan.guideXs, other.X) {
-				pan.guideXs = append(pan.guideXs, other.X)
-			}
-		}
-		if math.Abs(other.Y-y) < dragGuide {
-			y = other.Y
-			if !slices.Contains(pan.guideYs, other.Y) {
-				pan.guideYs = append(pan.guideYs, other.Y)
-			}
-		}
+	if onX {
+		pan.guideXs = append(pan.guideXs, x)
+	}
+	if onY {
+		pan.guideYs = append(pan.guideYs, y)
 	}
 	pan.center = diagram.Point{X: x, Y: y}
+}
+
+// dragSnap is where a dragged node's centre goes along one axis (along
+// picks it from a point) when the pointer puts it at v: on the nearest
+// centre line of another node less than dragGuide from v, with true, and
+// otherwise on the grid. The distance is measured from v, before the grid,
+// since the grid moves a node up to half a step, which would take a node
+// let go beside a line out of its reach: with the line at 129.5 and v at
+// 134.5, the grid's 136 is 6.5 from the line.
+func (c *diagramCanvas) dragSnap(node string, v float64, along func(diagram.Point) float64) (float64, bool) {
+	at, near, found := 0.0, float64(dragGuide), false
+	for _, sh := range c.scene.Shapes {
+		if sh.NodeID == "" || sh.NodeID == node {
+			continue
+		}
+		if line := along(sh.Rect.Center()); math.Abs(line-v) < near {
+			at, near, found = line, math.Abs(line-v), true
+		}
+	}
+	if !found {
+		return math.Round(v/dragGrid) * dragGrid, false
+	}
+	return at, true
 }
 
 // diagramRelease ends a press on a diagram.

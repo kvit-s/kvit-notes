@@ -27,9 +27,11 @@
 # the program: build/libkvitmath.so here (the program finds the resources in
 # third_party/microtex/res), kvitmath.dll or libkvitmath.dylib and math-res in
 # each build/<os>-<arch>/ with --cross, and beside kvit-notes.exe with --win.
-# Without zig a plain build leaves the library out, with a warning, and the
-# program shows TeX as its source; --cross and --win stop, because what they
-# build is what gets shipped.
+# Without zig a plain build does not build the library, with a warning: the
+# program shows TeX as its source and the math tests skip, unless build/ still
+# holds a library from an earlier build, which the program and the tests then
+# use although it may be older than its sources. --cross and --win stop,
+# because what they build is what gets shipped.
 #
 # Everything builds with cgo off. KVIT_WIN_DIR overrides where Windows builds go
 # (default /mnt/d/projects/kvit-notes). KVIT_BENCH_VAULT is the notes folder
@@ -124,6 +126,11 @@ esac
 if [ -n "$lib" ]; then
     if command -v zig >/dev/null; then
         tools/build-mathlib.sh "$(go env GOOS)/$(go env GOARCH)" "$lib"
+    elif [ -f "$lib" ]; then
+        built=$(date -r "$lib" +%Y-%m-%d 2>/dev/null || echo "an earlier build")
+        echo "build.sh: zig is not on the PATH, so the math library is not rebuilt:" \
+            "the program and the math tests use $lib from $built, which may be older than its sources" \
+            "(see tools/build-mathlib.sh)" >&2
     else
         echo "build.sh: zig is not on the PATH, so the math library is not built:" \
             "the program shows TeX as its source and the math tests skip (see tools/build-mathlib.sh)" >&2
