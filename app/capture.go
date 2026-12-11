@@ -8,6 +8,7 @@ package app
 import (
 	"strings"
 
+	"github.com/kvit-s/kvit-notes/editor"
 	kvitui "github.com/kvit-s/kvit-ui"
 	"github.com/richardwilkes/toolbox/v2/geom"
 	"github.com/richardwilkes/unison"
@@ -31,7 +32,7 @@ func (w *Window) openCapture() {
 	title.Role = kvitui.RoleTitle
 	area := kvitui.NewTextArea(ui)
 	area.Label = "Note"
-	area.Placeholder = "Jot a note… (Ctrl+Enter to save, Esc to cancel)"
+	area.Placeholder = editor.KeyNames("Jot a note… (Ctrl+Enter to save, Esc to cancel)")
 	problem := kvitui.NewLabel(ui, "")
 	problem.Ink, problem.Wrap = kvitui.InkDanger, true
 	cancel := kvitui.NewButton(ui, "Cancel")

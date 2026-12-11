@@ -642,7 +642,7 @@ func (e *Editor) diagramPreviewPartsAt(i int, top float32) previewParts {
 	p.notesAt = geom.NewPoint(p.window.X, p.panel.Bottom()-e.px(diagramPreviewPad)-notesH)
 	// The key that leaves the block, in the corner under the preview.
 	hintSize := max(9, e.ui.Typography.MonoSize()-4)
-	p.hint = e.ui.Fonts.Layout([]text.Span{{Text: "Ctrl+Enter: new block",
+	p.hint = e.ui.Fonts.Layout([]text.Span{{Text: KeyNames("Ctrl+Enter: new block"),
 		Style: text.Style{Family: e.ui.Typography.FontFamily(), Size: float32(hintSize), Color: colour(t.TextFaint)}}}, text.Options{})
 	hw, _ := p.hint.Size()
 	p.hintAt = geom.NewPoint(code.Right()-hw, p.panel.Bottom()+e.px(diagramSpacing))

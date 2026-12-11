@@ -58,6 +58,14 @@ func openVault(t *testing.T, n notes) *session {
 // openVaultAt opens a vault folder in a window on a headless screen.
 func openVaultAt(t *testing.T, root string) *session {
 	t.Helper()
+	return openVaultIn(t, root, kvitui.FormWindows)
+}
+
+// openVaultIn opens a vault folder in a window on a headless screen, in
+// one of kvit-ui's forms: the Windows form, which Windows and Linux take,
+// or the macOS form.
+func openVaultIn(t *testing.T, root string, form kvitui.Form) *session {
+	t.Helper()
 	v, err := vault.Open(root)
 	if err != nil {
 		t.Fatal(err)
@@ -66,6 +74,7 @@ func openVaultAt(t *testing.T, root string) *session {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ui.SetForm(form)
 	ui.Theme.SetReducedMotion(true)
 	s := &session{t: t, root: root}
 	var openErr error

@@ -563,7 +563,7 @@ func (e *Editor) drawCodeHint(gc *unison.Canvas, i int) {
 	t := e.tok()
 	p := e.codePanel(i)
 	hintSize := max(9, e.ui.Typography.MonoSize()-4)
-	hint := e.ui.Fonts.Layout([]text.Span{{Text: "Ctrl+Enter: new block",
+	hint := e.ui.Fonts.Layout([]text.Span{{Text: KeyNames("Ctrl+Enter: new block"),
 		Style: text.Style{Family: e.ui.Typography.FontFamily(), Size: float32(hintSize), Color: colour(t.TextFaint)}}}, text.Options{})
 	hw, hh := hint.Size()
 	hint.Draw(gc, p.Right()-e.px(codePadSide)-hw, p.Bottom()-(e.px(codeFooter)+hh)/2)

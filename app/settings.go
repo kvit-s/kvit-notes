@@ -3,8 +3,8 @@ package app
 // The settings dialog: Appearance (theme, accent and highlight colours,
 // interface size, motion), Typography (the note's font, size, line height,
 // block spacing, width and code font), General (keeping the app in the tray,
-// where there is one) and This vault (where pictures are read from and
-// saved). The first two are kvit-ui's settings; the last is the vault's own
+// where there is one, auto-save, remote content and the update check) and
+// This vault (where pictures are read from and saved). The first two are kvit-ui's settings; the last is the vault's own
 // .kvit/settings.json. Each change applies as it is made.
 
 import (
@@ -37,9 +37,7 @@ func OpenSettings(ui *kvitui.UI, win *kvitui.Window, v *vault.Vault) {
 	sections := []section{
 		{"Appearance", func() *unison.Panel { return appearanceSettings(ui) }},
 		{"Typography", func() *unison.Panel { return typographySettings(ui, relayout) }},
-	}
-	if tray != nil {
-		sections = append(sections, section{"General", func() *unison.Panel { return generalSettings(ui) }})
+		{"General", func() *unison.Panel { return generalSettings(ui) }},
 	}
 	if v != nil {
 		sections = append(sections, section{"This vault", func() *unison.Panel { return vaultSettings(ui, v, relayout) }})
@@ -248,15 +246,20 @@ func typographySettings(ui *kvitui.UI, relayout func()) *unison.Panel {
 }
 
 // generalSettings is the General section: the tray (shown only where the
-// desktop has a notification area), remote content (off by default: opening
-// a note is not consent) and the opt-out daily update check.
+// desktop has a notification area, such as not on GNOME without its
+// AppIndicator extension), auto-save, remote content (off by default:
+// opening a note is not consent) and the opt-out daily update check.
 func generalSettings(ui *kvitui.UI) *unison.Panel {
 	p := newPrefs(ui)
 	eg := newEgress(p)
 	up := newUpdateChecker(p, appBaseVersion)
-	keep := kvitui.NewCheck(ui, "Keep running in the tray when the window is closed")
-	keep.Checked = p.bool(closeToTrayKey, false)
-	keep.OnChange = func(on bool) { p.set(closeToTrayKey, on) }
+	var rows []unison.Paneler
+	if tray != nil {
+		keep := kvitui.NewCheck(ui, "Keep running in the tray when the window is closed")
+		keep.Checked = p.bool(closeToTrayKey, false)
+		keep.OnChange = func(on bool) { p.set(closeToTrayKey, on) }
+		rows = append(rows, settingRow(ui, "System tray", keep))
+	}
 	wait := kvitui.NewStepper(ui, "Auto-save after", minSaveInterval, 3600)
 	wait.Unit = "s"
 	wait.Value = p.int("save.interval", int(saveDelay/time.Second))
@@ -282,10 +285,10 @@ func generalSettings(ui *kvitui.UI) *unison.Panel {
 	checkNote := kvitui.NewLabel(ui, "One daily request for the newest release, no telemetry, no download. A newer release shows as a line in the status bar that opens its page.")
 	checkNote.Ink, checkNote.Wrap = kvitui.InkTextSecondary, true
 	check.OnChange = func(on bool) { up.setEnabled(on) }
-	return kvitui.Column(ui, kvitui.SizeSpace, settingRow(ui, "System tray", keep),
-		settingRow(ui, "Auto-save, in seconds after typing stops", wait),
+	rows = append(rows, settingRow(ui, "Auto-save, in seconds after typing stops", wait),
 		settingRow(ui, "Remote content", auto, autoNote, sites, forget),
 		settingRow(ui, "Updates", check, checkNote))
+	return kvitui.Column(ui, kvitui.SizeSpace, rows...)
 }
 
 // allowedSitesLine names the approved origins for the settings page.

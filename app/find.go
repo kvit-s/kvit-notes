@@ -1,7 +1,8 @@
 package app
 
 // Finding and replacing in the open note: Ctrl+F opens a bar at the top right
-// of the note, Ctrl+H opens it with the replace row. Every match is drawn in
+// of the note, Ctrl+H (Cmd+Option+F on the macOS form, where Cmd+H hides the
+// app) opens it with the replace row. Every match is drawn in
 // the note and the current one in its own colour; Enter and Shift+Enter move
 // between them, the count says where the current one is, and the toggles are
 // match case, whole word and regular expression, kept in the settings. A

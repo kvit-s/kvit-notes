@@ -43,7 +43,7 @@ func TestANoteFromATemplate(t *testing.T) {
 		t.Errorf("the note from the template: %q", got)
 	}
 	if !s.exists(".kvit/templates/Daily Journal.md") {
-		t.Errorf("the built-in templates should be written the first time the menu opens")
+		t.Errorf("the built-in templates should be written when the vault's window opens")
 	}
 	// A second note from the same template takes the next free name.
 	s.press("File")

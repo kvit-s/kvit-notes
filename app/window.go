@@ -48,7 +48,16 @@ func (w *Window) saveInterval() time.Duration {
 	if w.prefs == nil {
 		return saveDelay
 	}
-	n := w.prefs.int("save.interval", int(saveDelay/time.Second))
+	return saveIntervalIn(w.prefs)
+}
+
+// SaveInterval is how long after a change a note is saved, as Settings,
+// General, Auto-save after sets it: in a vault's window, and in the window
+// of a note file opened on its own.
+func SaveInterval(ui *kvitui.UI) time.Duration { return saveIntervalIn(newPrefs(ui)) }
+
+func saveIntervalIn(p *prefs) time.Duration {
+	n := p.int("save.interval", int(saveDelay/time.Second))
 	if n < minSaveInterval {
 		n = minSaveInterval
 	}
@@ -217,7 +226,7 @@ func Open(ui *kvitui.UI, v *vault.Vault) (*Window, error) {
 	w.sortBy = "modified"
 	w.heading = kvitui.NewLabel(ui, "All Notes")
 	w.heading.Role, w.heading.Ink = kvitui.RoleStrong, kvitui.InkTextSecondary
-	w.addButton = kvitui.NewIconButton(ui, "plus", "New note (Ctrl+N)")
+	w.addButton = kvitui.NewIconButton(ui, "plus", editor.KeyNames("New note (Ctrl+N)"))
 	w.addButton.OnClick = w.addOrEmpty
 	sortBy := kvitui.NewSelect(ui, "Sort notes by",
 		kvitui.Option{Value: "modified", Label: "Modified"},
@@ -361,6 +370,12 @@ func Open(ui *kvitui.UI, v *vault.Vault) (*Window, error) {
 		v.Close()
 	})
 	ClosesToTray(ui, win, w.saveNow)
+	// The built-in templates, when the vault has none, so that File's New
+	// from template offers them; the menus only read.
+	if !v.ReadOnly {
+		v.SeedTemplates()
+	}
+	InstallMenuBar(ui, win, func() []kvitui.MenuItem { return w.fileLines(false) }, w.viewMenu, w.openSettings)
 	AcceptDroppedNotes(win, w.openDropped)
 
 	w.hidden = !w.prefs.bool("panels.visible", true)
@@ -566,12 +581,22 @@ func (w *Window) keyDown(key unison.KeyCode, mods mod.Modifiers, _ bool) bool {
 		w.openCapture()
 		return true
 	}
+	// Find and replace is Ctrl+H, and on the macOS form Cmd+Option+F, as
+	// kvit-ui's standard Replace is: Cmd+H hides the app there.
+	mac := w.ui.Form() == kvitui.FormMac
+	if mac && key == unison.KeyF && mods.OptionDown() {
+		w.openFind(true)
+		return true
+	}
 	switch key {
 	case unison.KeyK:
 		w.openLinkDialog()
 	case unison.KeyF:
 		w.openFind(false)
 	case unison.KeyH:
+		if mac {
+			return false
+		}
 		w.openFind(true)
 	case unison.KeyP:
 		w.openSwitcher()
@@ -953,7 +978,7 @@ func (w *Window) inScope(e *vault.Entry) bool {
 // refreshList rebuilds the note list for the current scope, pinned notes
 // first, the most recently changed next.
 func (w *Window) refreshList() {
-	w.addButton.Symbol, w.addButton.Label = "plus", "New note (Ctrl+N)"
+	w.addButton.Symbol, w.addButton.Label = "plus", editor.KeyNames("New note (Ctrl+N)")
 	if w.scope.Kind == ScopeTrash {
 		w.addButton.Symbol, w.addButton.Label = "trash", "Empty the trash"
 		w.showSearch(false)

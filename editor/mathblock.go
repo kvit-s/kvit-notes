@@ -233,7 +233,7 @@ func (e *Editor) mathPreview(i int, top float32) (geom.Rect, mathShown, *centred
 func (e *Editor) mathHint(i int, top float32) (*text.Layout, geom.Point) {
 	p, _, _ := e.mathPreview(i, top)
 	hintSize := max(9, e.ui.Typography.MonoSize()-4)
-	l := e.ui.Fonts.Layout([]text.Span{{Text: "Ctrl+Enter: new block",
+	l := e.ui.Fonts.Layout([]text.Span{{Text: KeyNames("Ctrl+Enter: new block"),
 		Style: text.Style{Family: e.ui.Typography.FontFamily(), Size: float32(hintSize), Color: colour(e.tok().TextFaint)}}}, text.Options{})
 	w, _ := l.Size()
 	return l, geom.NewPoint(p.Right()-w, p.Bottom()+e.px(mathSpacing))

@@ -27,7 +27,10 @@ where `SHA256SUMS.txt` lists the SHA-256 checksum of each one.
 > release workflow (`.github/workflows/release.yml`) will start each
 > download, run its math self-test and, for the installer, install and
 > uninstall it. Replace each "Pending" with the result of its first run,
-> and add any computer the downloads were tried on by hand.
+> and add any computer the downloads were tried on by hand. A release is
+> done only after a person has tried every download as
+> [docs/qa-checklist.md](docs/qa-checklist.md) describes and recorded the
+> result in the table at its end.
 
 The Linux downloads need glibc 2.28 or later, libX11 and libGL, which every
 desktop Linux has.
@@ -81,8 +84,8 @@ macOS and Linux (`packaging/README.md` says which of them have been tried).
 ## Building
 
 It builds with cgo off and cross-compiles to Windows, macOS and Linux.
-Building needs Go 1.27; with an older Go installed, the `toolchain` line in
-`go.mod` makes Go fetch 1.27 by itself. Go fetches the kvit-ui repository
+Building needs Go 1.27.3; with an older Go installed, the `go` line in
+`go.mod` makes Go fetch 1.27.3 by itself. Go fetches the kvit-ui repository
 from GitHub at the commit `go.mod` names, as it fetches every module. It
 needs zig (https://ziglang.org/download/) on the PATH: math is typeset
 by MicroTeX, a C++ engine that zig builds as a shared library the program

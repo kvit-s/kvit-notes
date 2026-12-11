@@ -57,14 +57,15 @@ func (e *Editor) showFormatBar() {
 		parts = append(parts, b)
 	}
 	for _, f := range []struct{ label, name, marker string }{
-		{"B", "Bold (Ctrl+B)", "**"}, {"I", "Italic (Ctrl+I)", "*"}, {"U", "Underline (Ctrl+U)", "++"},
-		{"S", "Strikethrough (Ctrl+Shift+S)", "~~"}, {"<>", "Inline code (Ctrl+E)", "`"}, {"H", "Highlight", "=="},
+		{"B", KeyNames("Bold (Ctrl+B)"), "**"}, {"I", KeyNames("Italic (Ctrl+I)"), "*"},
+		{"U", KeyNames("Underline (Ctrl+U)"), "++"}, {"S", KeyNames("Strikethrough (Ctrl+Shift+S)"), "~~"},
+		{"<>", KeyNames("Inline code (Ctrl+E)"), "`"}, {"H", "Highlight", "=="},
 		{"x²", "Superscript", "^"}, {"x₂", "Subscript", "~"},
 	} {
 		button(f.label, f.name, func() { e.Format(f.marker) })
 	}
 	if e.OnLink != nil {
-		button("Link", "Link (Ctrl+K)", e.OnLink)
+		button("Link", KeyNames("Link (Ctrl+K)"), e.OnLink)
 	}
 	var colour *kvitui.Button
 	button("A", "Text color", func() {

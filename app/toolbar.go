@@ -5,6 +5,8 @@ package app
 // colour, alignment, and Insert.
 
 import (
+	"runtime"
+
 	"github.com/kvit-s/kvit-notes/editor"
 	kvitui "github.com/kvit-s/kvit-ui"
 	"github.com/richardwilkes/toolbox/v2/geom"
@@ -67,7 +69,11 @@ func NewToolbar(ui *kvitui.UI, ed *editor.Editor, hooks ToolbarHooks) *Toolbar {
 	menuButton := func(label string, key unison.KeyCode, items func() []kvitui.MenuItem) {
 		b := kvitui.NewButton(ui, label)
 		b.Form = kvitui.ButtonFlat
-		b.Explanation = "Alt+" + string(rune(key))
+		if runtime.GOOS != "darwin" {
+			// Alt and the letter open it, except on macOS, where Option and
+			// a letter type a character (Window.keyDown).
+			b.Explanation = "Alt+" + string(rune(key))
+		}
 		b.OnClick = func() { ui.ShowMenu(b, label, items()) }
 		t.menus[key] = b
 		view = append(view, b)
@@ -79,9 +85,9 @@ func NewToolbar(ui *kvitui.UI, ed *editor.Editor, hooks ToolbarHooks) *Toolbar {
 		menuButton("View", unison.KeyV, hooks.View)
 	}
 	if hooks.Back != nil {
-		back := kvitui.NewIconButton(ui, "arrow-left", "Back (Alt+Left)")
+		back := kvitui.NewIconButton(ui, "arrow-left", editor.KeyNames("Back (Alt+Left)"))
 		back.OnClick = hooks.Back
-		forward := kvitui.NewIconButton(ui, "arrow-right", "Forward (Alt+Right)")
+		forward := kvitui.NewIconButton(ui, "arrow-right", editor.KeyNames("Forward (Alt+Right)"))
 		forward.OnClick = hooks.Forward
 		view = append(view, back, forward)
 	}
@@ -103,8 +109,9 @@ func NewToolbar(ui *kvitui.UI, ed *editor.Editor, hooks ToolbarHooks) *Toolbar {
 	block = append(block, kvitui.Width(ui, kvitui.Px(130), t.kind))
 
 	for _, f := range []struct{ label, name, marker string }{
-		{"B", "Bold (Ctrl+B)", "**"}, {"I", "Italic (Ctrl+I)", "*"}, {"U", "Underline (Ctrl+U)", "++"},
-		{"S", "Strikethrough (Ctrl+Shift+S)", "~~"}, {"<>", "Inline code (Ctrl+E)", "`"}, {"H", "Highlight", "=="},
+		{"B", editor.KeyNames("Bold (Ctrl+B)"), "**"}, {"I", editor.KeyNames("Italic (Ctrl+I)"), "*"},
+		{"U", editor.KeyNames("Underline (Ctrl+U)"), "++"}, {"S", editor.KeyNames("Strikethrough (Ctrl+Shift+S)"), "~~"},
+		{"<>", editor.KeyNames("Inline code (Ctrl+E)"), "`"}, {"H", "Highlight", "=="},
 		{"x²", "Superscript", "^"}, {"x₂", "Subscript", "~"},
 	} {
 		b := kvitui.NewButton(ui, f.label)
@@ -117,7 +124,7 @@ func NewToolbar(ui *kvitui.UI, ed *editor.Editor, hooks ToolbarHooks) *Toolbar {
 	if hooks.Link != nil {
 		link := kvitui.NewButton(ui, "Link")
 		link.Form = kvitui.ButtonFlat
-		link.Explanation = "Link (Ctrl+K)"
+		link.Explanation = editor.KeyNames("Link (Ctrl+K)")
 		link.OnClick = hooks.Link
 		format = append(format, link)
 	}

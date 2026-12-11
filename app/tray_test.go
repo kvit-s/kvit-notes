@@ -177,21 +177,29 @@ func waitDone(t *testing.T, s *session) {
 	}
 }
 
-// The General section of Settings, with the tray setting, is there only
-// with a tray.
+// The General section of Settings is there with or without a tray, since
+// auto-save, remote content and the update check are in it; its tray
+// setting is there only with a tray.
 func TestTheTraySettingIsShownOnlyWithATray(t *testing.T) {
+	const keep = "Keep running in the tray when the window is closed"
 	s := openVault(t, demo)
 	s.press("File")
 	s.press("Settings…")
-	if s.has("General") {
-		t.Error("General should not be offered without a tray")
+	s.press("General")
+	for _, name := range []string{"Auto-save after", "Load remote content automatically", "Check for updates daily"} {
+		if !s.has(name) {
+			t.Errorf("General without a tray has no %q", name)
+		}
+	}
+	if s.has(keep) {
+		t.Error("the tray setting should not be offered without a tray")
 	}
 	s.press("Close")
 	s.withTray()
 	s.press("File")
 	s.press("Settings…")
 	s.press("General")
-	s.press("Keep running in the tray when the window is closed")
+	s.press(keep)
 	if !newPrefs(s.w.ui).bool(closeToTrayKey, false) {
 		t.Error("the check should turn tray.closeToTray on")
 	}

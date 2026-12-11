@@ -12,6 +12,21 @@ import (
 	"github.com/richardwilkes/unison/enums/mod"
 )
 
+// macKeyNames is whether labels name a Mac's keys, where the editor's Ctrl
+// is Cmd (unison's OSMenuCommand) and Alt is Option; a variable so tests can
+// read the labels as a Mac shows them.
+var macKeyNames = runtime.GOOS == "darwin"
+
+// KeyNames writes the keys a label names as this system names them: on
+// macOS "Ctrl+" as "Cmd+" and "Alt+" as "Option+", elsewhere as written.
+// Every label that names a key goes through it.
+func KeyNames(s string) string {
+	if !macKeyNames {
+		return s
+	}
+	return strings.NewReplacer("Ctrl+", "Cmd+", "Alt+", "Option+").Replace(s)
+}
+
 func (e *Editor) keyDown(key unison.KeyCode, mods mod.Modifiers, _ bool) bool {
 	if e.yieldsKey() {
 		return false

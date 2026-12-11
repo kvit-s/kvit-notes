@@ -17,7 +17,7 @@ notices`; edit the manifest, not this file.
 ## Kvit UI (kvit-ui)
 
 - **Go module:** github.com/kvit-s/kvit-ui
-- **Version:** v0.0.0-20261203171925-ae883a83ba99
+- **Version:** v0.0.0-20261211023439-4ca0d7d868cd
 - **License:** MPL-2.0 AND (Unlicense OR BSD-3-Clause)
 - **Origin:** https://github.com/kvit-s/kvit-ui (the Kvit component library, the same project as Kvit Notes). It includes a modified copy of go-text's fontscan package from go-text/typesetting v0.3.5, in text/internal/fontscan, under go-text's licence (Unlicense OR BSD-3-Clause); the change is text/internal/fontscan/face-loader.patch, described in text/internal/fontscan/KVIT-PATCH.md
 - **Files:** compiled into the kvit-notes executable, with the stylesheet, scripts and page templates of its phone package (phone/static, phone/templates), which it wrote itself
@@ -37,9 +37,9 @@ notices`; edit the manifest, not this file.
 
 ## Go standard library and runtime
 
-- **Version:** go1.27.1
+- **Version:** go1.27.3
 - **License:** BSD-3-Clause
-- **Origin:** https://go.dev (the toolchain named by the toolchain line of go.mod)
+- **Origin:** https://go.dev (the version the go line of go.mod names)
 - **Files:** compiled into the kvit-notes executable
 - **License text:** the toolchain's LICENSE and PATENTS, shipped as go/std/
 - **Ships in:** windows, macos, linux
@@ -48,7 +48,7 @@ notices`; edit the manifest, not this file.
 ## unison
 
 - **Go module:** github.com/richardwilkes/unison
-- **Version:** v0.108.1
+- **Version:** v0.126.0
 - **License:** MPL-2.0
 - **Origin:** https://github.com/richardwilkes/unison
 - **Files:** compiled into the kvit-notes executable, with its embedded SVG images (resources/images); its embedded fonts are listed separately below
@@ -59,7 +59,7 @@ notices`; edit the manifest, not this file.
 ## canvas
 
 - **Go module:** github.com/richardwilkes/canvas
-- **Version:** v0.3.1
+- **Version:** v0.3.2
 - **License:** MPL-2.0
 - **Origin:** https://github.com/richardwilkes/canvas (its README describes it as a pure-Go reimplementation of Skia's rendering subsystems)
 - **Files:** compiled into the kvit-notes executable
@@ -70,7 +70,7 @@ notices`; edit the manifest, not this file.
 ## toolbox
 
 - **Go module:** github.com/richardwilkes/toolbox/v2
-- **Version:** v2.20.0
+- **Version:** v2.22.0
 - **License:** MPL-2.0
 - **Origin:** https://github.com/richardwilkes/toolbox
 - **Files:** compiled into the kvit-notes executable
@@ -81,7 +81,7 @@ notices`; edit the manifest, not this file.
 ## purego
 
 - **Go module:** github.com/ebitengine/purego
-- **Version:** v0.11.0
+- **Version:** v0.11.3
 - **License:** Apache-2.0
 - **Origin:** https://github.com/ebitengine/purego
 - **Files:** compiled into the kvit-notes executable (it loads libX11, libGL, the macOS frameworks and the math library without cgo)
@@ -125,7 +125,7 @@ notices`; edit the manifest, not this file.
 ## cpuid
 
 - **Go module:** github.com/klauspost/cpuid/v2
-- **Version:** v2.4.0
+- **Version:** v2.4.2
 - **License:** MIT
 - **Origin:** https://github.com/klauspost/cpuid
 - **Files:** compiled into the amd64 executables (Windows, Linux, the Intel half of the macOS executable)
@@ -147,7 +147,7 @@ notices`; edit the manifest, not this file.
 ## goldmark
 
 - **Go module:** github.com/yuin/goldmark
-- **Version:** v1.8.6
+- **Version:** v1.8.7
 - **License:** MIT
 - **Origin:** https://github.com/yuin/goldmark
 - **Files:** compiled into the kvit-notes executable
@@ -169,7 +169,7 @@ notices`; edit the manifest, not this file.
 ## Go image packages
 
 - **Go module:** golang.org/x/image
-- **Version:** v0.46.0
+- **Version:** v0.48.0
 - **License:** BSD-3-Clause
 - **Origin:** https://go.googlesource.com/image
 - **Files:** compiled into the kvit-notes executable
@@ -180,7 +180,7 @@ notices`; edit the manifest, not this file.
 ## Go networking packages
 
 - **Go module:** golang.org/x/net
-- **Version:** v0.59.0
+- **Version:** v0.63.0
 - **License:** BSD-3-Clause
 - **Origin:** https://go.googlesource.com/net
 - **Files:** compiled into the kvit-notes executable
@@ -191,7 +191,7 @@ notices`; edit the manifest, not this file.
 ## Go system call packages
 
 - **Go module:** golang.org/x/sys
-- **Version:** v0.48.0
+- **Version:** v0.50.0
 - **License:** BSD-3-Clause
 - **Origin:** https://go.googlesource.com/sys
 - **Files:** compiled into the kvit-notes executable
@@ -202,7 +202,7 @@ notices`; edit the manifest, not this file.
 ## Go text packages
 
 - **Go module:** golang.org/x/text
-- **Version:** v0.42.0
+- **Version:** v0.44.0
 - **License:** BSD-3-Clause
 - **Origin:** https://go.googlesource.com/text
 - **Files:** compiled into the kvit-notes executable

@@ -94,8 +94,9 @@ func main() {
 	}
 	doc, err := loadDoc(path)
 	var page *vault.Page
+	var disk diskState
 	if path != "" && *check == 0 {
-		doc, page, err = loadFile(path)
+		doc, page, disk, err = loadFile(path)
 	}
 	if *check > 0 {
 		path, doc = "", editor.NewDoc(editor.ParseMarkdown(checkNote))
@@ -131,7 +132,7 @@ func main() {
 				fmt.Fprintln(os.Stderr, err)
 				os.Exit(1)
 			}
-			n.page = page
+			n.page, n.disk = page, disk
 			if *check == 0 && *closeAfter == 0 {
 				serveLaterCopies(ui)
 				startTray()

@@ -904,7 +904,7 @@ func (e *Editor) OpenCardDetails(i, col, index int) {
 	}
 	del := kvitui.NewButton(e.ui, "Delete card")
 	del.Danger = true
-	del.Explanation = "Remove this card (Ctrl+Z undoes it)"
+	del.Explanation = KeyNames("Remove this card (Ctrl+Z undoes it)")
 	del.OnClick = func() {
 		settled = true
 		if blk := e.Doc.Block(id); blk != nil {

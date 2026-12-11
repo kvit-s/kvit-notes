@@ -666,7 +666,7 @@ func (e *Editor) tableHint() string {
 	if e.tableActive == nil {
 		return ""
 	}
-	return "Ctrl+Enter: new block · Right-click: rows, columns, sorting"
+	return KeyNames("Ctrl+Enter: new block · Right-click: rows, columns, sorting")
 }
 
 // tableHeaderDoubleClick sorts by a header column on a double press. It

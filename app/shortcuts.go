@@ -5,8 +5,8 @@ package app
 
 import (
 	"runtime"
-	"strings"
 
+	"github.com/kvit-s/kvit-notes/editor"
 	kvitui "github.com/kvit-s/kvit-ui"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/enums/align"
@@ -58,13 +58,20 @@ var shortcuts = []shortcut{
 	{"General", "Backlinks", "Ctrl+Shift+B", ""},
 }
 
+// macKeys are the shortcuts that are other keys on macOS, not only other
+// names: Cmd+H hides the app there, so find and replace is Cmd+Option+F.
+var macKeys = map[string]string{"Ctrl+H": "Cmd+Option+F"}
+
 // keysForPlatform writes a shortcut as this system names its keys: Cmd and
 // Option on macOS.
 func keysForPlatform(keys string) string {
 	if runtime.GOOS != "darwin" {
 		return keys
 	}
-	return strings.NewReplacer("Ctrl+", "Cmd+", "Alt+", "Option+").Replace(keys)
+	if mac, ok := macKeys[keys]; ok {
+		return mac
+	}
+	return editor.KeyNames(keys)
 }
 
 // openShortcuts shows the list.

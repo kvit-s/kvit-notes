@@ -27,7 +27,7 @@ components:
 
   - name: Kvit UI (kvit-ui)
     go_module: github.com/kvit-s/kvit-ui
-    version: v0.0.0-20261203171925-ae883a83ba99
+    version: v0.0.0-20261211023439-4ca0d7d868cd
     spdx: MPL-2.0 AND (Unlicense OR BSD-3-Clause)
     origin: https://github.com/kvit-s/kvit-ui (the Kvit component library, the
       same project as Kvit Notes). It includes a modified copy of go-text's
@@ -69,9 +69,9 @@ components:
 
   - name: Go standard library and runtime
     go_toolchain: true
-    version: go1.27.1
+    version: go1.27.3
     spdx: BSD-3-Clause
-    origin: https://go.dev (the toolchain named by the toolchain line of go.mod)
+    origin: https://go.dev (the version the go line of go.mod names)
     files: compiled into the kvit-notes executable
     license_file: the toolchain's LICENSE and PATENTS, shipped as go/std/
     license_texts:
@@ -83,7 +83,7 @@ components:
 
   - name: unison
     go_module: github.com/richardwilkes/unison
-    version: v0.108.1
+    version: v0.126.0
     spdx: MPL-2.0
     origin: https://github.com/richardwilkes/unison
     files: compiled into the kvit-notes executable, with its embedded SVG
@@ -101,7 +101,7 @@ components:
 
   - name: canvas
     go_module: github.com/richardwilkes/canvas
-    version: v0.3.1
+    version: v0.3.2
     spdx: MPL-2.0
     origin: https://github.com/richardwilkes/canvas (its README describes it as
       a pure-Go reimplementation of Skia's rendering subsystems)
@@ -113,7 +113,7 @@ components:
 
   - name: toolbox
     go_module: github.com/richardwilkes/toolbox/v2
-    version: v2.20.0
+    version: v2.22.0
     spdx: MPL-2.0
     origin: https://github.com/richardwilkes/toolbox
     files: compiled into the kvit-notes executable
@@ -124,7 +124,7 @@ components:
 
   - name: purego
     go_module: github.com/ebitengine/purego
-    version: v0.11.0
+    version: v0.11.3
     spdx: Apache-2.0
     origin: https://github.com/ebitengine/purego
     files: compiled into the kvit-notes executable (it loads libX11, libGL,
@@ -174,7 +174,7 @@ components:
 
   - name: cpuid
     go_module: github.com/klauspost/cpuid/v2
-    version: v2.4.0
+    version: v2.4.2
     spdx: MIT
     origin: https://github.com/klauspost/cpuid
     files: compiled into the amd64 executables (Windows, Linux, the Intel half
@@ -197,7 +197,7 @@ components:
 
   - name: goldmark
     go_module: github.com/yuin/goldmark
-    version: v1.8.6
+    version: v1.8.7
     spdx: MIT
     origin: https://github.com/yuin/goldmark
     files: compiled into the kvit-notes executable
@@ -219,7 +219,7 @@ components:
 
   - name: Go image packages
     go_module: golang.org/x/image
-    version: v0.46.0
+    version: v0.48.0
     spdx: BSD-3-Clause
     origin: https://go.googlesource.com/image
     files: compiled into the kvit-notes executable
@@ -230,7 +230,7 @@ components:
 
   - name: Go networking packages
     go_module: golang.org/x/net
-    version: v0.59.0
+    version: v0.63.0
     spdx: BSD-3-Clause
     origin: https://go.googlesource.com/net
     files: compiled into the kvit-notes executable
@@ -241,7 +241,7 @@ components:
 
   - name: Go system call packages
     go_module: golang.org/x/sys
-    version: v0.48.0
+    version: v0.50.0
     spdx: BSD-3-Clause
     origin: https://go.googlesource.com/sys
     files: compiled into the kvit-notes executable
@@ -252,7 +252,7 @@ components:
 
   - name: Go text packages
     go_module: golang.org/x/text
-    version: v0.42.0
+    version: v0.44.0
     spdx: BSD-3-Clause
     origin: https://go.googlesource.com/text
     files: compiled into the kvit-notes executable

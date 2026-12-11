@@ -144,6 +144,11 @@ func (d *Doc) Commit(kind string, before DocState) {
 	d.Dirty = true
 }
 
+// CanUndo and CanRedo report whether Undo and Redo would change the note.
+func (d *Doc) CanUndo() bool { return len(d.undo) > 0 && !d.ReadOnly }
+
+func (d *Doc) CanRedo() bool { return len(d.redo) > 0 && !d.ReadOnly }
+
 func (d *Doc) Undo() bool {
 	if len(d.undo) == 0 || d.ReadOnly {
 		return false

@@ -200,7 +200,7 @@ AppImage runtime (`appimage-runtime/`).
 
 | Tool | Used for | Where it comes from |
 |---|---|---|
-| Go 1.27.1 | the program | the `toolchain` line of `go.mod`; Go fetches it into the module cache |
+| Go 1.27.3 | the program | the `go` line of `go.mod`; an older Go fetches it into the module cache |
 | zig 0.16.0 | the math library (`tools/build-mathlib.sh`) | https://ziglang.org/download; on the development machine `~/.local/share/zig/0.16.0`, linked from `~/.local/bin/zig`; on GitHub `tools/fetch-zig.sh`, which downloads it and checks its SHA-256 |
 | Python 3 with PyYAML | `sbom.py` | the system (`python3-yaml`) |
 | go-winres v0.3.3 | Windows resources | `go run`, from the Go module proxy |

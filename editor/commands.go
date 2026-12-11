@@ -7,6 +7,9 @@ package editor
 import (
 	"slices"
 
+	"github.com/richardwilkes/unison"
+	"github.com/richardwilkes/unison/enums/mod"
+
 	kvitui "github.com/kvit-s/kvit-ui"
 )
 
@@ -162,4 +165,32 @@ func (e *Editor) InsertItems() []kvitui.MenuItem {
 		}})
 	}
 	return items
+}
+
+// installEditHandlers lets a menu bar's Edit commands reach the editor. A
+// window answers the keys of the commands on its bar before the control
+// with the keyboard does, and hands Undo, Redo, Cut, Copy, Paste and Select
+// all to that control's handlers (kvit-ui's macOS menu bar). Each handler
+// presses the key the command stands for, so the menu line and the key do
+// exactly what that key does in the editor, for a text selection, a block
+// selection, a table or a card. Copy is always offered, since a table's or
+// a read-only note's own selection can be copied too.
+func (e *Editor) installEditHandlers() {
+	press := func(key unison.KeyCode, shift bool) func(any) {
+		return func(any) {
+			m := mod.OSMenuCommand()
+			if shift {
+				m |= mod.Shift
+			}
+			e.keyDown(key, m, false)
+		}
+	}
+	always := func(any) bool { return true }
+	writable := func(any) bool { return !e.Doc.ReadOnly }
+	e.InstallCmdHandlers(kvitui.UndoItemID, func(any) bool { return e.Doc.CanUndo() }, press(unison.KeyZ, false))
+	e.InstallCmdHandlers(kvitui.RedoItemID, func(any) bool { return e.Doc.CanRedo() }, press(unison.KeyZ, true))
+	e.InstallCmdHandlers(unison.CutItemID, writable, press(unison.KeyX, false))
+	e.InstallCmdHandlers(unison.CopyItemID, always, press(unison.KeyC, false))
+	e.InstallCmdHandlers(unison.PasteItemID, writable, press(unison.KeyV, false))
+	e.InstallCmdHandlers(unison.SelectAllItemID, always, press(unison.KeyA, false))
 }
