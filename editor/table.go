@@ -101,27 +101,37 @@ type cachedGrid struct {
 
 // layOutGrid lays a table out in width. An unsized table narrower than fill
 // is widened to span it, unless its columns are fitted to their content
-// (tablefit.go).
+// (tablefit.go). One wider than width is squeezed into it, every column by
+// the same factor, and then a column left narrower than its longest word
+// takes that width back from the others (keepWords).
 func (e *Editor) layOutGrid(t PipeTable, width, fill float32, stored []int, override map[int]float32) *grid {
 	n := len(t.Headers)
 	all := append([][]string{t.Headers}, t.Rows...)
 	pad := 2 * e.px(cellPadX)
 	natural := make([]float32, n)
 	var least []float32
-	if e.measuresLeast() {
-		least = make([]float32, n)
-	}
+	lays := make([][]*text.Layout, len(all))
 	for r, row := range all {
 		for c, cell := range row {
 			l := e.cellLayout(cell, r == 0, 0)
+			lays[r] = append(lays[r], l)
 			w, _ := l.Size()
 			// The text layer wraps at a whole pixel, so a cell is given a
 			// pixel more than its text needs.
 			natural[c] = max(natural[c], float32(math.Ceil(float64(w)))+1+pad, e.px(minColumn))
-			if least != nil {
+		}
+	}
+	leastOf := func() []float32 {
+		least := make([]float32, n)
+		for _, row := range lays {
+			for c, l := range row {
 				least[c] = max(least[c], float32(math.Ceil(float64(longestPiece(l))))+1+pad, e.px(minColumn))
 			}
 		}
+		return least
+	}
+	if e.measuresLeast() {
+		least = leastOf()
 	}
 
 	// A column the reader has sized keeps that width; the rest measure
@@ -156,6 +166,10 @@ func (e *Editor) layOutGrid(t PipeTable, width, fill float32, stored []int, over
 		for c := range cols {
 			cols[c] = max(e.px(minColumn), float32(math.Round(float64(cols[c]*scale))))
 		}
+		if least == nil {
+			least = leastOf()
+		}
+		keepWords(cols, pinned, least, width)
 		sum = 0
 		for _, w := range cols {
 			sum += w
@@ -185,6 +199,56 @@ func (e *Editor) layOutGrid(t PipeTable, width, fill float32, stored []int, over
 		g.height += h
 	}
 	return g
+}
+
+// keepWords widens each column squeezed narrower than its least width, its
+// longest word or other piece that cannot be broken, to that width, and then
+// narrows the columns wider than theirs until the columns fit the room
+// again, each by its share of what they have over their least widths.
+// Nothing changes when the least widths do not fit the room together, and a
+// column the reader has sized keeps its width.
+func keepWords(cols []float32, pinned []bool, least []float32, room float32) {
+	free, need := room, float32(0)
+	for c := range cols {
+		if pinned[c] {
+			free -= cols[c]
+		} else {
+			need += least[c]
+		}
+	}
+	if need > free {
+		return
+	}
+	var sum, spare float32
+	for c := range cols {
+		if pinned[c] {
+			continue
+		}
+		cols[c] = max(cols[c], least[c])
+		sum += cols[c]
+		spare += cols[c] - least[c]
+	}
+	take := min(sum-free, spare)
+	if take <= 0 {
+		return
+	}
+	given, widest := float32(0), -1
+	for c := range cols {
+		if pinned[c] || cols[c] <= least[c] {
+			continue
+		}
+		d := float32(math.Floor(float64(take * (cols[c] - least[c]) / spare)))
+		cols[c] -= d
+		given += d
+		if widest < 0 || cols[c]-least[c] > cols[widest]-least[widest] {
+			widest = c
+		}
+	}
+	// The pixels the whole-pixel shares leave over come from the column
+	// with the most to spare.
+	if widest >= 0 {
+		cols[widest] -= min(take-given, cols[widest]-least[widest])
+	}
 }
 
 // tableShowsGrid reports whether a table block is drawn as its grid: when it

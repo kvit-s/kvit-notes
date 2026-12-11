@@ -939,3 +939,41 @@ func TestADocumentsTextWidthLetsTablesAndCodeRunOn(t *testing.T) {
 		})
 	})
 }
+
+// A table wider than its room is squeezed into it by the note's own rule,
+// without FitTables, and a short column is then given back its longest word,
+// so "Piece" is not broken into "Piec" and "e" beside a column of prose.
+// The table stays as wide as its room.
+func TestASqueezedColumnKeepsItsWords(t *testing.T) {
+	md := "| Piece | What it does |\n| --- | --- |\n" +
+		"| Cutting | Cutting a note into pages between the rows of a table and the lines of a paragraph, as a printed copy needs |\n" +
+		"| Piece | Keeping a heading with the paragraph after it, so no heading is left alone at the foot of a page |"
+	s, e := openEditor(t, "Text.\n")
+	s.Do(func() {
+		for _, room := range []float32{300, 450, 667} {
+			g := fitted(e, md, room)
+			name := fmt.Sprintf("at %v", room)
+			for r := range g.cells {
+				if lines := cellLines(g, r, 0); lines > 1 {
+					t.Errorf("%s: %q takes %d lines in a column of %v px (columns %v)", name, g.cells[r][0].Text(), lines, g.cols[0], g.cols)
+				}
+			}
+			if g.width() > e.px(room)+0.5 {
+				t.Errorf("%s: the table is %v px wide", name, g.width())
+			}
+		}
+		// Columns whose words do not fit side by side are squeezed as
+		// before, every one by the same factor.
+		cols := []float32{48, 48, 48}
+		keepWords(cols, []bool{false, false, false}, []float32{60, 60, 60}, 150)
+		if !slices.Equal(cols, []float32{48, 48, 48}) {
+			t.Errorf("columns whose words do not fit became %v", cols)
+		}
+		// A column the reader sized keeps its width.
+		cols = []float32{48, 30, 400}
+		keepWords(cols, []bool{false, true, false}, []float32{70, 70, 100}, 478)
+		if !slices.Equal(cols, []float32{70, 30, 378}) {
+			t.Errorf("columns %v, want [70 30 378]", cols)
+		}
+	})
+}

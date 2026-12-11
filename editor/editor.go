@@ -74,6 +74,11 @@ type Editor struct {
 	// Printing lays the note out for pages: no gutter, no side margins, and
 	// none of the controls a reader presses on screen.
 	Printing bool
+	// pageHeads are the pages Paginate gave that start inside a table's
+	// grid, each with the table's block id, whose header row DrawPage draws
+	// again at the page's top; headsWidth is the width they were laid out at.
+	pageHeads  map[Page]int64
+	headsWidth float32
 	// LineNumbers numbers the lines of code blocks (View, Code line numbers).
 	LineNumbers bool
 	// FormatBar shows the formatting bar over a text selection.
