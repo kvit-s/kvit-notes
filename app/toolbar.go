@@ -88,10 +88,10 @@ func NewToolbar(ui *kvitui.UI, ed *editor.Editor, hooks ToolbarHooks) *Toolbar {
 		menuButton("View", unison.KeyV, hooks.View)
 	}
 	if hooks.Back != nil {
-		// The commands give the buttons their names and their keys, which
-		// kvit-ui writes in each form's way in the tooltip. The window's own
-		// key handling runs Alt+Left and Alt+Right (Window.keyDown), so the
-		// commands are not added to the window.
+		// The window answers Alt+Left and Alt+Right itself (Window.keyDown),
+		// so these commands are not added to it: their keys are there for
+		// the tooltips, which kvit-ui writes in each form's way, "Back
+		// (Alt+Left)" on the Windows form and "Back" on the macOS form.
 		back := kvitui.NewCommandIconButton(ui, &kvitui.Command{Name: "Back", Symbol: "arrow-left",
 			Shortcut: kvitui.Keys(unison.KeyLeft, kvitui.ModAlt), Run: hooks.Back})
 		forward := kvitui.NewCommandIconButton(ui, &kvitui.Command{Name: "Forward", Symbol: "arrow-right",
@@ -129,10 +129,12 @@ func NewToolbar(ui *kvitui.UI, ed *editor.Editor, hooks ToolbarHooks) *Toolbar {
 	}
 
 	if hooks.Link != nil {
-		link := kvitui.NewButton(ui, "Link")
+		// The window answers Ctrl+K itself (Window.keyDown), so the command
+		// is not added to it: its key is there for the tooltip, "Link
+		// (Ctrl+K)" on the Windows form and "Link" on the macOS form.
+		link := kvitui.NewCommandButton(ui, &kvitui.Command{Name: "Link",
+			Shortcut: kvitui.Keys(unison.KeyK, kvitui.ModPrimary), Run: hooks.Link})
 		link.Form = kvitui.ButtonFlat
-		link.Explanation = editor.KeyNames("Link (Ctrl+K)")
-		link.OnClick = hooks.Link
 		format = append(format, link)
 	}
 

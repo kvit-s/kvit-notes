@@ -211,11 +211,11 @@ func newFinder(w *Window) *finder {
 	f.repl.Placeholder = "Replace"
 	f.count = kvitui.NewLabel(ui, "")
 	f.count.Ink = kvitui.InkTextSecondary
-	// The commands give the buttons their names and their keys, which
-	// kvit-ui writes in each form's way in the tooltip. The find bar's fields
-	// take Enter, Shift+Enter and Escape themselves (keys below), so the
-	// commands are not added to the window, where they would take those keys
-	// from every other control.
+	// The bar answers Enter and Shift+Enter in its fields (keys, below) and
+	// Escape as its popup's OnEscape. These commands are not added to the
+	// window, where they would take those keys from every other control:
+	// their keys are there for the tooltips, which kvit-ui writes in each
+	// form's way.
 	prev := kvitui.NewCommandIconButton(ui, &kvitui.Command{Name: "Previous match", Symbol: "caret-up",
 		Shortcut: kvitui.Keys(unison.KeyReturn, kvitui.ModShift), Run: func() { f.step(-1) }})
 	next := kvitui.NewCommandIconButton(ui, &kvitui.Command{Name: "Next match", Symbol: "caret-down",

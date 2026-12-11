@@ -114,10 +114,11 @@ type Window struct {
 	stopWatch func()          // stops following other programs' changes
 	trashList []vault.Trashed // what the list shows in the trash scope
 	trashed   *vault.Trashed  // the trashed note shown read-only, or nil
-	addButton *kvitui.IconButton
-	// newNoteCmd and emptyTrashCmd are what addButton runs: a new note, or
-	// in the trash, emptying it.
-	newNoteCmd, emptyTrashCmd *kvitui.Command
+	// addButton is the note list's button, running newNoteCmd, or in the
+	// trash emptyTrashCmd (refreshList chooses).
+	addButton     *kvitui.IconButton
+	newNoteCmd    *kvitui.Command
+	emptyTrashCmd *kvitui.Command
 
 	capture *kvitui.Window // the quick capture window, while it is open
 	finder  *finder        // the find bar, made the first time it opens
@@ -229,10 +230,12 @@ func Open(ui *kvitui.UI, v *vault.Vault) (*Window, error) {
 	w.sortBy = "modified"
 	w.heading = kvitui.NewLabel(ui, "All Notes")
 	w.heading.Role, w.heading.Ink = kvitui.RoleStrong, kvitui.InkTextSecondary
-	// Ctrl+N is the window's own key (keyDown); the command gives the
-	// button its name and the key its tooltip shows on the Windows form.
-	w.newNoteCmd = &kvitui.Command{Name: "New note", Symbol: "plus", Shortcut: kvitui.Keys(unison.KeyN, kvitui.ModPrimary),
-		Run: w.newNote}
+	// The window answers Ctrl+N itself (keyDown), so New note is not added
+	// to it: its key is there for the tooltip, which kvit-ui writes in each
+	// form's way, "New note (Ctrl+N)" on the Windows form and "New note" on
+	// the macOS form.
+	w.newNoteCmd = &kvitui.Command{Name: "New note", Symbol: "plus",
+		Shortcut: kvitui.Keys(unison.KeyN, kvitui.ModPrimary), Run: w.newNote}
 	w.emptyTrashCmd = &kvitui.Command{Name: "Empty the trash", Symbol: "trash", Run: w.confirmEmptyTrash}
 	w.addButton = kvitui.NewCommandIconButton(ui, w.newNoteCmd)
 	sortBy := kvitui.NewSelect(ui, "Sort notes by",

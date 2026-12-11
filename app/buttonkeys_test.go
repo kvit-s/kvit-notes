@@ -1,10 +1,12 @@
 package app
 
-// Icon buttons made from a command with a key: the tooltip shows the key on
-// the Windows form, written as Windows writes it, and no key on the macOS
-// form, as Mac apps do; a screen reader hears the name alone on both.
+// Buttons made from a command with a key: the tooltip shows the key on the
+// Windows form, written as Windows writes it, and no key on the macOS form,
+// as Mac apps do; a screen reader hears the name alone on both.
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +14,168 @@ import (
 	kvitui "github.com/kvit-s/kvit-ui"
 	"github.com/richardwilkes/unison"
 )
+
+// buttonKey is a button's command name and the key its tooltip shows
+// on the Windows form; inFindBar says it is in the find bar.
+type buttonKey struct {
+	name, key string
+	inFindBar bool
+}
+
+// TestIconButtonKeysByForm checks the buttons made from commands with a
+// shortcut: the toolbar's Back, Forward and Link, the note list's New note,
+// and the find bar's Previous match, Next match and Close. On the Windows
+// form the tooltip is the name with the key after it in parentheses, written
+// by kvit-ui; on the macOS form it is the name alone, as Mac apps show it;
+// and a screen reader is told the name alone on both.
+func TestIconButtonKeysByForm(t *testing.T) {
+	buttons := []buttonKey{
+		{"Back", "Alt+Left", false},
+		{"Forward", "Alt+Right", false},
+		{"Link", "Ctrl+K", false},
+		{"New note", "Ctrl+N", false},
+		{"Previous match", "Shift+Enter", true},
+		{"Next match", "Enter", true},
+		{"Close", "Esc", true},
+	}
+	forms := []struct {
+		name string
+		form kvitui.Form
+	}{{"Windows", kvitui.FormWindows}, {"macOS", kvitui.FormMac}}
+	for _, f := range forms {
+		// A subtest each, since one headless screen runs at a time and each
+		// is stopped when its test ends.
+		t.Run(f.name, func(t *testing.T) { checkButtonKeys(t, f.form, buttons) })
+	}
+}
+
+// checkButtonKeys opens a vault window in a form, opens the find bar, and
+// checks each button's tooltip and the name a screen reader is told.
+func checkButtonKeys(t *testing.T, form kvitui.Form, buttons []buttonKey) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "Inbox.md"), []byte("# Inbox\n\nfirst line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := openVaultIn(t, root, form)
+	s.do(func() { s.w.openFind(false) })
+	for _, want := range buttons {
+		var tip, said string
+		found := false
+		s.do(func() {
+			in := s.w.Win.Content()
+			if want.inFindBar {
+				in = s.w.finder.panel
+			}
+			if b := commandButton(in, want.name); b != nil {
+				found = true
+				tip = b.Self.(interface{ TooltipWords() string }).TooltipWords()
+				said = s.screen.AccessibilityNodeFor(b).Name
+			}
+		})
+		if !found {
+			t.Errorf("no button runs %q", want.name)
+			continue
+		}
+		wantTip := want.name
+		if form == kvitui.FormWindows {
+			wantTip += " (" + want.key + ")"
+		}
+		if tip != wantTip {
+			t.Errorf("%s's tooltip is %q, want %q", want.name, tip, wantTip)
+		}
+		if said != want.name {
+			t.Errorf("a screen reader is told %q for %s, want %q", said, want.name, want.name)
+		}
+	}
+}
+
+// TestAddButtonInTheTrash checks that the note list's button is Empty the
+// trash, with no key, while the trash is shown, and New note with Ctrl+N
+// again once another scope is chosen; and that pressing it does what it
+// says in each.
+func TestAddButtonInTheTrash(t *testing.T) {
+	s := openVault(t, notes{"Inbox.md": "# Inbox\n", "Old.md": "# Old\n"})
+	s.do(func() { s.w.trash(s.w.Vault.Find("Old.md")) })
+	check := func(where, wantTip, wantName string) {
+		t.Helper()
+		var tip, said string
+		s.do(func() {
+			tip = s.w.addButton.TooltipWords()
+			said = s.screen.AccessibilityNodeFor(s.w.addButton).Name
+		})
+		if tip != wantTip || said != wantName {
+			t.Errorf("%s: the add button's tooltip is %q and its name %q, want %q and %q",
+				where, tip, said, wantTip, wantName)
+		}
+	}
+	check("All Notes", "New note (Ctrl+N)", "New note")
+	s.clickScope("Trash")
+	check("Trash", "Empty the trash", "Empty the trash")
+	s.press("Empty the trash")
+	if dialogs := s.dialogTitles(); len(dialogs) != 1 || !strings.HasPrefix(dialogs[0], "Empty the trash") {
+		t.Errorf("Empty the trash opened %q, want its confirmation", dialogs)
+	}
+	s.do(func() {
+		for _, p := range s.w.Win.Popups() {
+			if d, ok := p.Panel.(*kvitui.Dialog); ok {
+				d.Close()
+			}
+		}
+	})
+	s.clickScope("All Notes")
+	check("All Notes again", "New note (Ctrl+N)", "New note")
+	before := len(s.listed())
+	s.press("New note")
+	if after := len(s.listed()); after != before+1 {
+		t.Errorf("New note should add a note to the list: %d notes before, %d after", before, after)
+	}
+}
+
+// TestLinkButtonOpensTheLinkDialog checks that the toolbar's Link, a
+// command, still opens the link dialog when pressed.
+func TestLinkButtonOpensTheLinkDialog(t *testing.T) {
+	s := openVault(t, notes{"Inbox.md": "# Inbox\n\nfirst line\n"})
+	s.clickRow(0)
+	s.do(func() { s.w.Editor.FocusBlock(1, 0) })
+	s.press("Link")
+	if dialogs := s.dialogTitles(); len(dialogs) != 1 || dialogs[0] != "Insert Link" {
+		t.Errorf("Link opened %q, want the Insert Link dialog", dialogs)
+	}
+}
+
+// dialogTitles are the titles of the dialogs open over the window.
+func (s *session) dialogTitles() []string {
+	var titles []string
+	s.do(func() {
+		for _, p := range s.w.Win.Popups() {
+			if d, ok := p.Panel.(*kvitui.Dialog); ok {
+				titles = append(titles, d.Title)
+			}
+		}
+	})
+	return titles
+}
+
+// commandButton is the button under a panel, with a symbol or with words,
+// that runs the command of this name.
+func commandButton(in *unison.Panel, name string) *unison.Panel {
+	var c *kvitui.Command
+	switch b := in.Self.(type) {
+	case *kvitui.IconButton:
+		c = b.Command
+	case *kvitui.Button:
+		c = b.Command
+	}
+	if c != nil && strings.EqualFold(c.Name, name) {
+		return in
+	}
+	for _, c := range in.Children() {
+		if b := commandButton(c, name); b != nil {
+			return b
+		}
+	}
+	return nil
+}
 
 // iconButtonNamed is the icon button under a panel whose name, as a screen
 // reader hears it, starts with words, ignoring case; nil for none.
@@ -27,6 +191,10 @@ func iconButtonNamed(p *unison.Panel, words string) *kvitui.IconButton {
 	return nil
 }
 
+// TestIconButtonsShowTheirKeysInTheFormsWay checks Back, Next match and New
+// note in each form: their tooltips, what a screen reader hears, that no
+// node in the screen reader's tree has a key in its name, that New note and
+// Back still act, and that in the trash the note list's button shows no key.
 func TestIconButtonsShowTheirKeysInTheFormsWay(t *testing.T) {
 	// What a screen reader hears, on both forms.
 	names := []string{"Back", "Next match", "New note"}
