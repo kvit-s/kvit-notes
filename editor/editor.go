@@ -262,6 +262,23 @@ func New(ui *kvitui.UI, doc *Doc) *Editor {
 
 // SetDoc replaces the note being edited.
 func (e *Editor) SetDoc(doc *Doc) {
+	e.endGestures()
+	e.Doc = doc
+	e.StillPicture()
+	clear(e.layouts)
+	clear(e.pictures)
+	clear(e.grids)
+	clear(e.diagrams)
+	clear(e.codeScroll)
+	e.changed()
+}
+
+// endGestures ends whatever the pointer and the keyboard were in the middle
+// of and closes the editor's own popups: a live table cell's field, without
+// writing what was typed in it (commitTableField writes it), a drag or a
+// sweep, the block selection, the / menu, the table size picker, a card's
+// tag and date fields, and a picture opened full-size.
+func (e *Editor) endGestures() {
 	if e.hideTableField != nil {
 		hide := e.hideTableField
 		e.hideTableField = nil
@@ -274,14 +291,7 @@ func (e *Editor) SetDoc(doc *Doc) {
 	e.tableResize = nil
 	clear(e.tableHold)
 	e.closeTablePicker()
-	e.Doc = doc
-	e.StillPicture()
-	clear(e.layouts)
-	clear(e.pictures)
-	clear(e.grids)
-	clear(e.diagrams)
 	clear(e.blockSel)
-	clear(e.codeScroll)
 	e.codeDrag = nil
 	e.closeMenu()
 	e.drag, e.msel = nil, nil
@@ -293,7 +303,6 @@ func (e *Editor) SetDoc(doc *Doc) {
 	e.boardHoverID, e.boardHoverCol, e.boardHoverIdx = 0, -1, -1
 	e.closeTagEdit()
 	e.closeDuePicker()
-	e.changed()
 }
 
 // UI is the interface the editor draws with.

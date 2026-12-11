@@ -12,6 +12,15 @@ package editor
 // turned over it scrolls that pane. With Scrolls it is as tall as the caller
 // makes it and scrolls the document itself, and it can say which block the
 // reader is at and put them back there.
+//
+// Made Editable, or switched with SetEditable, the same document is edited
+// as a note is: the caret, the gutter with the block menu and the drag
+// handles, and every edit, with OnChange told of each. It keeps the sizes,
+// the view position, the pictures' folders and the decorations of the
+// read-only document, so a host that shows a file read-only and then lets the
+// person edit it has the same place and the same pictures in both. The
+// document does not save anything: the host reads the blocks from Editor.Doc
+// and writes them.
 
 import (
 	"time"
@@ -23,6 +32,13 @@ import (
 
 // DocumentOptions say how a Document is made.
 type DocumentOptions struct {
+	// Editable makes a document the person edits as a note is edited: its
+	// Doc is not read-only, the caret and the bar beside its block are
+	// drawn, and the gutter left of each row holds the block menu's button
+	// and the drag handle. The editor's OnChange runs after each change, as
+	// for a note, and its Doc's Dirty is set by the first edit. An empty
+	// document has one empty paragraph to type in.
+	Editable bool
 	// Scrolls makes the document scroll itself inside the height the caller
 	// gives it, rather than be as tall as its document.
 	Scrolls bool
@@ -61,11 +77,13 @@ type ViewPosition struct {
 	Offset float32
 }
 
-// Document is a read-only document drawn by the editor.
+// Document is a document drawn by the editor, read-only unless it was made
+// Editable.
 type Document struct {
 	unison.Panel
-	// Editor draws the document. Its Doc is read-only; a host may set its
-	// OnChange, FollowLink, CopyRich and the other callbacks a note sets.
+	// Editor draws the document. Its Doc is read-only unless the document is
+	// Editable; a host may set its OnChange, FollowLink, CopyRich and the
+	// other callbacks a note sets.
 	Editor *Editor
 	// OnViewMoved runs after the reader scrolls a document that scrolls
 	// itself, for a host that remembers where they were.
@@ -73,20 +91,28 @@ type Document struct {
 
 	region   *kvitui.Region
 	markdown string
-	lastY    float32
-	pending  *ViewPosition
+	editable bool
+	// placeholder is what an empty paragraph says while the document is
+	// editable; a read-only one says nothing.
+	placeholder string
+	lastY       float32
+	pending     *ViewPosition
 }
 
-// NewDocument makes an empty read-only document.
+// NewDocument makes an empty document, read-only unless o makes it
+// Editable.
 func NewDocument(ui *kvitui.UI, o DocumentOptions) *Document {
-	d := &Document{}
+	d := &Document{editable: o.Editable}
 	d.Self = d
-	e := New(ui, readOnlyDoc(""))
-	e.Placeholder = ""
+	e := New(ui, d.newDoc(""))
+	d.placeholder = e.Placeholder
+	if !o.Editable {
+		e.Placeholder = ""
+	}
 	e.Accessibility.Name = "Document"
 	e.LoadImage = o.Pictures.Loader()
-	e.Embed(Embedding{NoGutter: true, Margin: o.Margin, BlockSpacing: o.BlockSpacing, TightRows: o.TightRows,
-		ListSpacing: o.ListSpacing, ReadOnlyLook: true, CopyFragments: true, OpenPicture: o.OpenPicture,
+	e.Embed(Embedding{NoGutter: !o.Editable, Margin: o.Margin, BlockSpacing: o.BlockSpacing, TightRows: o.TightRows,
+		ListSpacing: o.ListSpacing, ReadOnlyLook: !o.Editable, CopyFragments: true, OpenPicture: o.OpenPicture,
 		FitTables: o.FitTables, TextWidth: o.TextWidth, ScrollTables: o.ScrollTables})
 	d.Editor = e
 	if o.Scrolls {
@@ -101,18 +127,72 @@ func NewDocument(ui *kvitui.UI, o DocumentOptions) *Document {
 	return d
 }
 
-func readOnlyDoc(md string) *Doc {
+// newDoc is the Doc the document holds for md: a read-only one, or a note's
+// for an editable document. Its blocks are those ParseMarkdown and
+// ParseMarkdownSpans give for md, in the same order, but for the empty
+// paragraph an editable document is given when md has no blocks.
+func (d *Document) newDoc(md string) *Doc {
+	if d.editable {
+		return NewDoc(ParseMarkdown(md))
+	}
 	return &Doc{Blocks: ParseMarkdown(md), Now: time.Now, ReadOnly: true}
 }
 
-// SetMarkdown replaces the document, dropping any selection.
+// SetMarkdown replaces the document, dropping any selection and, in an
+// editable document, the edits to undo.
 func (d *Document) SetMarkdown(md string) {
 	d.markdown = md
-	d.Editor.SetDoc(readOnlyDoc(md))
+	d.Editor.SetDoc(d.newDoc(md))
 }
 
-// Markdown is the document as it was last set.
+// Markdown is the document as it was last set. What the person has made of
+// an editable document since is its Editor's Doc.
 func (d *Document) Markdown() string { return d.markdown }
+
+// Editable reports whether the person can edit the document.
+func (d *Document) Editable() bool { return d.editable }
+
+// SetEditable lets the person edit the document, or makes it read-only
+// again, in place. The blocks stay, with any edits made to them and their
+// IDs, and so do the reader's place in a document that scrolls itself, the
+// pictures and the decorations; the rows are laid out again in the width
+// the gutter leaves. An editable document with no blocks is given an empty
+// paragraph to type in.
+//
+// Either way a drag, a menu or a live table cell the person was in ends, the
+// cell keeping what was typed in it. Made editable, the document keeps a
+// selection the reader made; made read-only, it takes the caret and the
+// selection away. Its edits can be undone once it is editable again, and
+// Doc.Dirty is left as it was, for the host to clear when it has saved.
+func (d *Document) SetEditable(on bool) {
+	if on == d.editable {
+		return
+	}
+	at := d.ViewPosition()
+	d.editable = on
+	e := d.Editor
+	e.commitTableField()
+	e.endGestures()
+	doc := e.Doc
+	if on {
+		doc.ReadOnly = false
+		if len(doc.Blocks) == 0 {
+			doc.Blocks = []Block{NewBlock(Paragraph, "")}
+		}
+		e.Placeholder = d.placeholder
+	} else {
+		doc.ReadOnly = true
+		doc.Focused = false
+		doc.Anchor = doc.Caret
+		d.placeholder = e.Placeholder
+		e.Placeholder = ""
+	}
+	emb, _ := e.Embedded()
+	emb.NoGutter, emb.ReadOnlyLook = !on, !on
+	e.Embed(emb)
+	e.changed()
+	d.RestoreViewPosition(at)
+}
 
 // Scrolls reports whether the document scrolls itself.
 func (d *Document) Scrolls() bool { return d.region != nil }

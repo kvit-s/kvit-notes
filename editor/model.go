@@ -93,6 +93,22 @@ const MaxIndent = 4
 
 // Block is one block of a note.
 type Block struct {
+	// ID is the block's identity, which no other block has. ParseMarkdown,
+	// NewBlock and every edit that makes a block (a split, a paste, a
+	// duplicate, a block made by a key or a menu) take a new one from a
+	// counter shared by every document.
+	//
+	// A block keeps its ID while it is edited: typing, deleting, formatting,
+	// converting it to another kind, indenting it and moving it, by keys or
+	// by dragging, change it in place. Enter keeps the ID on the part before
+	// the caret and gives the part after it a new one, except at the start
+	// of a block with text, where the new block is the empty one opened
+	// above and the text keeps the ID. Joining two blocks keeps the first
+	// one's ID. Undo and redo bring back the blocks with the IDs they had.
+	//
+	// So a program that loaded a file can tell which blocks the person
+	// changed by their IDs and fields, as Kvit Works does with
+	// ParseMarkdownSpans. The tests in blockid_test.go hold this.
 	ID      int64
 	Kind    Kind
 	Indent  int
@@ -257,15 +273,32 @@ func startsBlock(line string) bool {
 // ParseMarkdown reads a note into blocks. It covers the block syntax the
 // editor edits; anything else becomes a Raw block holding its lines.
 func ParseMarkdown(src string) []Block {
+	blocks, _ := parseMarkdown(src)
+	return blocks
+}
+
+// lineRange is the lines a block was read from: first up to, and not
+// including, end, counted in the text's lines.
+type lineRange struct{ first, end int }
+
+// parseMarkdown is ParseMarkdown, which also gives the lines each block was
+// read from (ParseMarkdownSpans in spans.go).
+func parseMarkdown(src string) ([]Block, []lineRange) {
 	src = strings.ReplaceAll(src, "\r\n", "\n")
 	lines := strings.Split(src, "\n")
 	var out []Block
+	var ranges []lineRange
+	// add takes a block read from lines first up to end.
+	add := func(b Block, first, end int) {
+		out = append(out, b)
+		ranges = append(ranges, lineRange{first, end})
+	}
 	i := 0
 	// Front matter.
 	if len(lines) > 0 && lines[0] == "---" {
 		for j := 1; j < len(lines); j++ {
 			if lines[j] == "---" {
-				out = append(out, NewBlock(Raw, strings.Join(lines[:j+1], "\n")))
+				add(NewBlock(Raw, strings.Join(lines[:j+1], "\n")), 0, j+1)
 				i = j + 1
 				break
 			}
@@ -314,12 +347,12 @@ func ParseMarkdown(src string) []Block {
 				b.Lang = lang
 			}
 			b.Text = text
-			out = append(out, b)
+			add(b, i, min(j+1, len(lines)))
 			i = j + 1
 			continue
 		}
 		if b, next, ok := parseMathFence(lines, i, line, attrs); ok {
-			out = append(out, b)
+			add(b, i, next)
 			i = next
 			continue
 		}
@@ -331,13 +364,13 @@ func ParseMarkdown(src string) []Block {
 			tableLines := append([]string{line}, lines[i+1:j]...)
 			tb := NewBlock(Table, strings.Join(tableLines, "\n"))
 			tb.Attrs = attrs
-			out = append(out, tb)
+			add(tb, i, j)
 			i = j
 			continue
 		}
 		one := func(b Block) {
 			b.Attrs = attrs
-			out = append(out, b)
+			add(b, i, i+1)
 			i++
 		}
 		// A lone image expression at the margin is an image or media block.
@@ -389,6 +422,7 @@ func ParseMarkdown(src string) []Block {
 			if item.Attrs == "" {
 				item.Attrs = attrs
 			}
+			ranges[len(ranges)-1].end = i + 1
 			afterList = true
 			i++
 			continue
@@ -399,6 +433,7 @@ func ParseMarkdown(src string) []Block {
 			continue
 		}
 		if reQuote.MatchString(line) {
+			first := i
 			var body []string
 			var quoteAttrs string
 			for i < len(lines) {
@@ -419,9 +454,10 @@ func ParseMarkdown(src string) []Block {
 				b.Lang, b.Checked, b.Title = m[1], m[2] == "-", m[3]
 			}
 			b.Attrs = quoteAttrs
-			out = append(out, b)
+			add(b, first, i)
 			continue
 		}
+		first := i
 		var body []string
 		var paraAttrs string
 		for i < len(lines) && strings.TrimSpace(lines[i]) != "" && (len(body) == 0 || !startsBlock(lines[i])) {
@@ -434,9 +470,9 @@ func ParseMarkdown(src string) []Block {
 		}
 		b := NewBlock(Paragraph, strings.Join(body, "\n"))
 		b.Attrs = paraAttrs
-		out = append(out, b)
+		add(b, first, i)
 	}
-	return out
+	return out, ranges
 }
 
 // ListNumber is the number a numbered block shows: the first number of its
