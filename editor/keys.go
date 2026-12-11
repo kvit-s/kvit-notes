@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	kvitui "github.com/kvit-s/kvit-ui"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/enums/mod"
 )
@@ -25,6 +26,42 @@ func KeyNames(s string) string {
 		return s
 	}
 	return strings.NewReplacer("Ctrl+", "Cmd+", "Alt+", "Option+").Replace(s)
+}
+
+// editCommands are the standard Edit commands the editor carries out, each
+// with the key press it means here and when the editor can carry it out:
+// kvit-ui's UndoItemID and RedoItemID and unison's IDs for the others. Copy
+// and Select all can always be carried out, since a table's or a read-only
+// note's own selection can be copied too. Delete is not among them, since
+// on the macOS form its key is Backspace, which the editor keeps.
+var editCommands = []struct {
+	id   int
+	key  unison.KeyCode
+	mods mod.Modifiers
+	can  func(e *Editor) bool
+}{
+	{kvitui.UndoItemID, unison.KeyZ, 0, func(e *Editor) bool { return e.Doc.CanUndo() }},
+	{kvitui.RedoItemID, unison.KeyZ, mod.Shift, func(e *Editor) bool { return e.Doc.CanRedo() }},
+	{unison.CutItemID, unison.KeyX, 0, func(e *Editor) bool { return !e.Doc.ReadOnly }},
+	{unison.CopyItemID, unison.KeyC, 0, func(*Editor) bool { return true }},
+	{unison.PasteItemID, unison.KeyV, 0, func(e *Editor) bool { return !e.Doc.ReadOnly }},
+	{unison.SelectAllItemID, unison.KeyA, 0, func(*Editor) bool { return true }},
+}
+
+// installEditCommands makes the standard Edit commands the editor's while
+// it has the keyboard. A window with Undo, Copy and the others on its menu
+// bar takes their keys before the control with the keyboard sees them, and
+// sends a key, or the menu line, to the handler the focused control
+// installed for the command. Each command here is its key pressed in the
+// editor, so it means what the key means where the caret is: in a table, a
+// diagram, a card, a block selection or the text. A command is left to a
+// field inside the editor while that field has the keyboard.
+func (e *Editor) installEditCommands() {
+	for _, c := range editCommands {
+		e.InstallCmdHandlers(c.id,
+			func(any) bool { return !e.yieldsKey() && c.can(e) },
+			func(any) { e.keyDown(c.key, mod.OSMenuCommand()|c.mods, false) })
+	}
 }
 
 func (e *Editor) keyDown(key unison.KeyCode, mods mod.Modifiers, _ bool) bool {

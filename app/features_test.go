@@ -43,7 +43,7 @@ func TestANoteFromATemplate(t *testing.T) {
 		t.Errorf("the note from the template: %q", got)
 	}
 	if !s.exists(".kvit/templates/Daily Journal.md") {
-		t.Errorf("the built-in templates should be written when the vault's window opens")
+		t.Errorf("the built-in templates should be written when a vault with none opens")
 	}
 	// A second note from the same template takes the next free name.
 	s.press("File")
@@ -1164,6 +1164,28 @@ func TestToolbarGroupsHide(t *testing.T) {
 	if v, ok := kept.(bool); !ok || !v {
 		t.Errorf("the setting should keep true, is %v", kept)
 	}
+}
+
+// The toolbar is one line: its groups side by side, every part inside the
+// strip's height, left to right.
+func TestTheToolbarIsOneLine(t *testing.T) {
+	s := openVault(t, notes{"A.md": "text\n"})
+	s.do(func() {
+		strip := s.w.toolbar.row.ContentRect(false)
+		parts := s.w.toolbar.row.Children()
+		if len(parts) < 10 {
+			t.Fatalf("the strip holds %d parts", len(parts))
+		}
+		right := float32(-1)
+		for i, p := range parts {
+			r := p.FrameRect()
+			if r.Y < 0 || r.Bottom() > strip.Bottom()+1 || r.X <= right-1 {
+				t.Errorf("part %d (%T) is at %v, outside the line of the strip %v", i, p.Self, r, strip)
+				return
+			}
+			right = r.Right()
+		}
+	})
 }
 
 // Recent searches are kept and run again.

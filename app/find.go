@@ -211,10 +211,15 @@ func newFinder(w *Window) *finder {
 	f.repl.Placeholder = "Replace"
 	f.count = kvitui.NewLabel(ui, "")
 	f.count.Ink = kvitui.InkTextSecondary
-	prev := kvitui.NewIconButton(ui, "caret-up", "Previous match (Shift+Enter)")
-	prev.OnClick = func() { f.step(-1) }
-	next := kvitui.NewIconButton(ui, "caret-down", "Next match (Enter)")
-	next.OnClick = func() { f.step(1) }
+	// The commands give the buttons their names and their keys, which
+	// kvit-ui writes in each form's way in the tooltip. The find bar's fields
+	// take Enter, Shift+Enter and Escape themselves (keys below), so the
+	// commands are not added to the window, where they would take those keys
+	// from every other control.
+	prev := kvitui.NewCommandIconButton(ui, &kvitui.Command{Name: "Previous match", Symbol: "caret-up",
+		Shortcut: kvitui.Keys(unison.KeyReturn, kvitui.ModShift), Run: func() { f.step(-1) }})
+	next := kvitui.NewCommandIconButton(ui, &kvitui.Command{Name: "Next match", Symbol: "caret-down",
+		Shortcut: kvitui.Keys(unison.KeyReturn, 0), Run: func() { f.step(1) }})
 	toggle := func(label, name, key string, on *bool) *kvitui.Button {
 		b := kvitui.NewButton(ui, label)
 		b.Form = kvitui.ButtonFlat
@@ -242,8 +247,8 @@ func newFinder(w *Window) *finder {
 		f.recompute(true)
 	}
 	f.inSel.Hidden = true
-	closeB := kvitui.NewIconButton(ui, "close", "Close (Escape)")
-	closeB.OnClick = f.close
+	closeB := kvitui.NewCommandIconButton(ui, &kvitui.Command{Name: "Close", Symbol: "close",
+		Shortcut: kvitui.Keys(unison.KeyEscape, 0), Run: f.close})
 	replace := kvitui.NewButton(ui, "Replace")
 	replace.OnClick = f.replaceOne
 	all := kvitui.NewButton(ui, "All")

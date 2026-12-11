@@ -1,7 +1,11 @@
 package app
 
+// The menu bar on the macOS form. On a Mac it is the system's menu bar; on
+// the macOS form elsewhere, as here, kvit-ui draws the same menus in the
+// window, so they can be read and opened in a test. The Windows form has no
+// bar: File and View are the toolbar's buttons there.
+
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,94 +17,322 @@ import (
 	"github.com/richardwilkes/unison/enums/mod"
 )
 
-// openVaultMac opens a vault of one note in a window of kvit-ui's macOS
-// form, which on a Mac puts the menu bar in the system's. Away from a Mac
-// kvit-ui draws that bar in the window, so its menus can be read here.
-func openVaultMac(t *testing.T) *session {
+// toolbarGroups are the lines of the menu a right press on the toolbar
+// shows, which shows and hides its groups.
+func toolbarGroups(s *session) []string {
+	var lines []string
+	s.do(s.w.toolbar.customize)
+	s.do(func() {
+		if menus := s.w.Win.ShownMenus(); len(menus) > 0 {
+			for _, it := range menus[len(menus)-1].Items {
+				words, _, _ := kvitui.AccessText(it.Text)
+				lines = append(lines, words)
+			}
+		}
+	})
+	s.screen.KeyPress(unison.KeyEscape, 0)
+	return lines
+}
+
+// openVaultOnMac opens a new vault of notes on the macOS form.
+func openVaultOnMac(t *testing.T, n notes) *session {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "A.md"), []byte("The old fox\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeNotes(t, root, n)
 	return openVaultIn(t, root, kvitui.FormMac)
 }
 
-// On the Windows form, which Windows and Linux take, a vault window has no
-// menu bar: File and View are on its toolbar.
-func TestNoMenuBarOnWindowsForm(t *testing.T) {
-	s := openVault(t, notes{"A.md": "A\n"})
-	var has bool
-	s.do(func() { has = s.w.Win.MenuBar() != nil })
-	if has {
-		t.Error("a window of the Windows form should have no menu bar: File and View are on its toolbar")
+// barMenu is the menu of a title on a window's bar, its lines made now.
+func barMenu(t *testing.T, s *session, w *Window, title string) kvitui.BarMenu {
+	t.Helper()
+	var found kvitui.BarMenu
+	var titles []string
+	s.do(func() {
+		bar := w.Win.MenuBar()
+		if bar == nil {
+			t.Fatal("the window has no menu bar")
+		}
+		for _, m := range bar.Menus() {
+			words, _, _ := kvitui.AccessText(m.Title)
+			titles = append(titles, words)
+			if words == title {
+				found = m
+			}
+		}
+	})
+	if found.Title == "" {
+		t.Fatalf("no menu %q on the bar, which has %q", title, titles)
+	}
+	return found
+}
+
+// lineTexts are the words of a menu's lines that are not commands, without
+// separators.
+func lineTexts(items []kvitui.MenuItem) []string {
+	var out []string
+	for _, it := range items {
+		if !it.Separator && it.Command == nil {
+			words, _, _ := kvitui.AccessText(it.Text)
+			out = append(out, words)
+		}
+	}
+	return out
+}
+
+// hasCommand reports whether a menu has a line for a standard command.
+func hasCommand(items []kvitui.MenuItem, std kvitui.StdCommand) bool {
+	return slices.ContainsFunc(items, func(it kvitui.MenuItem) bool { return it.Command != nil && it.Command.Std == std })
+}
+
+// lineOf is the line with these words, or nil; a line's "…", typed or
+// added for Asks, is left out of its words.
+func lineOf(items []kvitui.MenuItem, words string) *kvitui.MenuItem {
+	for i, it := range items {
+		if w, _, _ := kvitui.AccessText(it.Text); strings.TrimSuffix(w, "…") == words && !it.Separator {
+			return &items[i]
+		}
+	}
+	return nil
+}
+
+// On the macOS form each vault window has a menu bar: the app menu with
+// Settings and Quit, File without Settings, Edit, View and Window. Each
+// window's bar makes its File lines from its own folder, when the menu
+// opens: the lines show what is true then, and act on that window.
+func TestMacMenuBar(t *testing.T) {
+	s := openVaultOnMac(t, notes{"Alpha note.md": "Alpha\n", ".kvit/templates/Alpha plan.md": "# {{title}}\n"})
+	var titles []string
+	s.do(func() {
+		for _, m := range s.w.Win.MenuBar().Menus() {
+			words, _, _ := kvitui.AccessText(m.Title)
+			titles = append(titles, words)
+		}
+	})
+	if len(titles) < 5 || !slices.Equal(titles[1:], []string{"File", "Edit", "View", "Window"}) {
+		t.Fatalf("the bar's menus are %q, want the app menu, File, Edit, View and Window", titles)
+	}
+	var app []kvitui.MenuItem
+	s.do(func() { app = s.w.Win.MenuBar().Menus()[0].Items })
+	if !hasCommand(app, kvitui.StdSettings) || !hasCommand(app, kvitui.StdQuit) {
+		t.Error("the app menu should hold Settings and Quit")
+	}
+	file := barMenu(t, s, s.w, "File")
+	if lineOf(file.Items, "Settings") != nil {
+		t.Errorf("Settings is in the app menu, so not in File: %q", lineTexts(file.Items))
+	}
+	for _, words := range []string{"Open File", "Save", "Open Recent", "New from template", "Export", "Keyboard shortcuts"} {
+		if lineOf(file.Items, words) == nil {
+			t.Errorf("File has no %q: %q", words, lineTexts(file.Items))
+		}
+	}
+	edit := barMenu(t, s, s.w, "Edit").Items
+	for i, c := range []kvitui.StdCommand{kvitui.StdUndo, kvitui.StdRedo, kvitui.StdCut, kvitui.StdCopy, kvitui.StdPaste, kvitui.StdSelectAll} {
+		if !hasCommand(edit, c) {
+			t.Errorf("Edit has no line for the %s command", []string{"Undo", "Redo", "Cut", "Copy", "Paste", "Select all"}[i])
+		}
+	}
+	if lineOf(barMenu(t, s, s.w, "View").Items, "Outline") == nil {
+		t.Error("View has no Outline")
+	}
+	var buttons []string
+	s.do(func() {
+		for key, b := range s.w.toolbar.menus {
+			if key == unison.KeyF || key == unison.KeyV {
+				buttons = append(buttons, b.Text)
+			}
+		}
+	})
+	if len(buttons) > 0 {
+		t.Errorf("the toolbar should leave out the menus the bar has: %q", buttons)
+	}
+	if groups := toolbarGroups(s); len(groups) == 0 || groups[0] != "History" {
+		t.Errorf("with File and View in the bar, the toolbar's first group is Back and Forward, named History: %q", groups)
+	}
+
+	// A second window, on another folder with its own template, opened
+	// after the first window's bar was made.
+	rootB := t.TempDir()
+	writeNotes(t, rootB, notes{"Beta note.md": "Beta\n", ".kvit/templates/Beta plan.md": "# {{title}}\n"})
+	var b *Window
+	s.do(func() {
+		var err error
+		if b, err = OpenVault(s.w.ui, rootB); err != nil {
+			t.Fatal(err)
+		}
+	})
+	templates := func(w *Window) []string {
+		line := lineOf(barMenu(t, s, w, "File").Items, "New from template")
+		if line == nil {
+			t.Fatal("File has no New from template")
+		}
+		return lineTexts(line.Items)
+	}
+	if got := templates(s.w); !slices.Equal(got, []string{"Alpha plan"}) {
+		t.Errorf("the first window's templates are %q, want its own folder's", got)
+	}
+	if got := templates(b); !slices.Equal(got, []string{"Beta plan"}) {
+		t.Errorf("the second window's templates are %q, want its own folder's", got)
+	}
+	recent := lineOf(barMenu(t, s, s.w, "File").Items, "Open Recent")
+	if !slices.Contains(lineTexts(recent.Items), rootB) {
+		t.Errorf("Open Recent on the first window's bar, made as it opens, should list the folder opened since: %q",
+			lineTexts(recent.Items))
+	}
+
+	// A template chosen from the first window's bar makes the note in the
+	// first window's folder.
+	alpha := lineOf(lineOf(barMenu(t, s, s.w, "File").Items, "New from template").Items, "Alpha plan")
+	s.do(alpha.OnSelect)
+	if s.openTitle() != "Alpha plan" || !s.exists("Alpha plan.md") {
+		t.Errorf("the note from the template: open is %q, in the first folder %v", s.openTitle(), s.exists("Alpha plan.md"))
+	}
+
+	// The built-in templates are written only into a folder that has none,
+	// when its window opens.
+	if s.exists(filepath.Join(".kvit", "templates", "Daily Journal.md")) {
+		t.Error("a folder with templates of its own should not get the built-in ones")
 	}
 }
 
-// On the macOS form a vault window has the macOS menu bar: an app menu with
-// Settings and Quit among the system's lines, File and View with the
-// toolbar's lines (Settings… only in the app menu), Edit, and Window.
-func TestMacMenuBar(t *testing.T) {
-	s := openVaultMac(t)
-	var menus []kvitui.BarMenu
+// The Edit commands on the macOS form's bar reach the editor: their keys,
+// which the window takes before the editor sees them, mean in the editor
+// what they mean without a bar, and their lines are enabled while the
+// editor has the keyboard. The editor reads Command as Ctrl on Linux, so
+// Cmd+Z here undoes only by way of the bar's command.
+func TestMacMenuBarEditCommands(t *testing.T) {
+	s := openVaultOnMac(t, notes{"A.md": "Alpha\n"})
+	s.do(func() { s.w.Editor.FocusBlock(0, len("Alpha")) })
+	s.screen.Type(" beta")
+	if got := s.editorText(); got != "Alpha beta" {
+		t.Fatalf("typed: %q", got)
+	}
+	s.screen.KeyPress(unison.KeyZ, mod.Command)
+	if got := s.editorText(); got != "Alpha" {
+		t.Errorf("Cmd+Z should undo the typing in the editor: %q", got)
+	}
+	s.screen.KeyPress(unison.KeyZ, mod.Command|mod.Shift)
+	if got := s.editorText(); got != "Alpha beta" {
+		t.Errorf("Cmd+Shift+Z should redo it: %q", got)
+	}
+	s.screen.KeyPress(unison.KeyA, mod.Command)
+	var selected bool
 	s.do(func() {
-		if bar := s.w.Win.MenuBar(); bar != nil {
-			menus = bar.Menus()
-		}
+		d := s.w.Editor.Doc
+		selected = d.Anchor.Off == 0 && d.Caret.Off == len("Alpha beta")
 	})
-	if len(menus) == 0 {
-		t.Fatal("a window of the macOS form has no menu bar")
+	if !selected {
+		t.Error("Cmd+A should select the block's text")
 	}
-	var titles []string
-	for _, m := range menus {
-		titles = append(titles, m.Title)
-	}
-	if want := []string{"&File", "&Edit", "&View", "&Window"}; len(titles) != 5 || !slices.Equal(titles[1:], want) {
-		t.Errorf("menus %q, want the app menu, then %q", titles, want)
-	}
-	lines := func(m kvitui.BarMenu) []string {
-		var out []string
-		for _, it := range m.Items {
-			out = append(out, it.Text)
-		}
-		return out
-	}
-	if len(menus) == 5 {
-		if file := lines(menus[1]); !slices.Contains(file, "&Open File…") || slices.ContainsFunc(file, func(l string) bool { return strings.HasPrefix(l, "Se&ttings") }) {
-			t.Errorf("File's lines %q: want the toolbar's, without Settings…", file)
-		}
-		var edit []kvitui.StdCommand
-		for _, it := range menus[2].Items {
-			if it.Command != nil {
-				edit = append(edit, it.Command.Std)
-			}
-		}
-		for _, c := range []kvitui.StdCommand{kvitui.StdUndo, kvitui.StdRedo, kvitui.StdCut, kvitui.StdCopy, kvitui.StdPaste, kvitui.StdSelectAll} {
-			if !slices.Contains(edit, c) {
-				t.Errorf("Edit's commands %v lack %v", edit, c)
-			}
-		}
-		if view := lines(menus[3]); !slices.Contains(view, "&Outline") {
-			t.Errorf("View's lines %q: want the toolbar's", view)
-		}
-	}
-	var std []kvitui.StdCommand
-	for _, it := range menus[0].Items {
-		if it.Command != nil {
-			std = append(std, it.Command.Std)
-		}
-	}
-	if !slices.Contains(std, kvitui.StdSettings) || !slices.Contains(std, kvitui.StdQuit) {
-		t.Errorf("the app menu's commands are %v, want Settings and Quit", std)
+	// A text selection shows the formatting bar, a popup, and kvit-ui leaves
+	// a window's command keys to the control with the keyboard while one is
+	// open: on a Mac the editor then takes Cmd+C itself. Escape twice
+	// selects the block instead, with no popup.
+	s.screen.KeyPress(unison.KeyEscape, 0)
+	s.screen.KeyPress(unison.KeyEscape, 0)
+	s.screen.KeyPress(unison.KeyC, mod.Command)
+	var copied string
+	s.do(func() { copied = unison.ClipboardGetText() })
+	if copied != "Alpha beta" {
+		t.Errorf("Cmd+C on the selected block should copy it: %q", copied)
 	}
 
-	// Settings opens over the window in front, with its This vault section.
+	// The Undo line, as the Edit menu shows it when it opens.
+	undoEnabled := func() (enabled bool) {
+		edit := -1
+		s.do(func() {
+			for i, m := range s.w.Win.MenuBar().Menus() {
+				if words, _, _ := kvitui.AccessText(m.Title); words == "Edit" {
+					edit = i
+				}
+			}
+			s.w.Win.MenuBar().OpenMenu(edit)
+		})
+		s.do(func() {
+			shown := s.w.Win.ShownMenus()
+			if len(shown) == 0 {
+				t.Fatal("Edit did not open")
+			}
+			for _, it := range shown[len(shown)-1].Items {
+				if it.Command != nil && it.Command.Std == kvitui.StdUndo {
+					enabled = !it.Disabled
+				}
+			}
+		})
+		s.screen.KeyPress(unison.KeyEscape, 0)
+		return enabled
+	}
+	s.do(func() { s.w.Editor.FocusBlock(0, 0) })
+	if !undoEnabled() {
+		t.Error("Undo should be enabled while the editor has the keyboard")
+	}
+	s.do(func() { s.w.list.RequestFocus() })
+	if undoEnabled() {
+		t.Error("Undo should be disabled with the keyboard in the note list, which has nothing to undo")
+	}
+}
+
+// On the Windows form, which Linux takes, a window has no menu bar: File
+// and View are the toolbar's buttons, File with Settings, and the editor
+// takes Ctrl+Z itself.
+func TestNoMenuBarOnWindowsForm(t *testing.T) {
+	root := t.TempDir()
+	writeNotes(t, root, notes{"A.md": "Alpha\n"})
+	s := openVaultIn(t, root, kvitui.FormWindows)
+	var bar *kvitui.MenuBar
+	s.do(func() { bar = s.w.Win.MenuBar() })
+	if bar != nil {
+		t.Error("a window on the Windows form should have no menu bar")
+	}
+	s.press("File")
+	var shown []string
+	var capture kvitui.MenuItem
+	s.do(func() {
+		if menus := s.w.Win.ShownMenus(); len(menus) > 0 {
+			for _, it := range menus[len(menus)-1].Items {
+				words, _, _ := kvitui.AccessText(it.Text)
+				shown = append(shown, words)
+				if strings.HasPrefix(words, "Quick capture") {
+					capture = it
+				}
+			}
+		}
+	})
+	// A line that asks for more before acting shows "…", which kvit-ui adds
+	// for Asks.
+	for _, words := range []string{"Save As…", "Quick capture note…", "Export…", "Settings…", "Keyboard shortcuts…"} {
+		if !slices.Contains(shown, words) {
+			t.Errorf("the toolbar's File should show %q: %q", words, shown)
+		}
+	}
+	if capture.Key.KeyCode != unison.KeyN || capture.Key.Modifiers != mod.OSMenuCommand()|mod.Option {
+		t.Errorf("Quick capture should show its key, Ctrl+Alt+N here: %v", capture.Key)
+	}
+	s.screen.KeyPress(unison.KeyEscape, 0)
+	if groups := toolbarGroups(s); len(groups) == 0 || groups[0] != "Menus and history" {
+		t.Errorf("the toolbar's first group holds File, View, Back and Forward: %q", groups)
+	}
+	s.do(func() { s.w.Editor.FocusBlock(0, len("Alpha")) })
+	s.screen.Type(" beta")
+	s.screen.KeyPress(unison.KeyZ, mod.Control)
+	if got := s.editorText(); got != "Alpha" {
+		t.Errorf("Ctrl+Z should undo the typing: %q", got)
+	}
+}
+
+// Settings in the app menu opens over the window in front, and Quit closes
+// the window, which saves its note, and ends the app.
+func TestMacAppMenuSettingsAndQuit(t *testing.T) {
+	s := openVaultOnMac(t, notes{"A.md": "The old fox\n"})
+	var app []kvitui.MenuItem
+	s.do(func() { app = s.w.Win.MenuBar().Menus()[0].Items })
 	run := func(c kvitui.StdCommand) {
-		for _, it := range menus[0].Items {
+		for _, it := range app {
 			if it.Command != nil && it.Command.Std == c {
 				s.do(it.Command.Run)
 				return
 			}
 		}
+		t.Fatalf("the app menu has no line for the %v command", c)
 	}
 	run(kvitui.StdSettings)
 	var dialogs []string
@@ -115,7 +347,6 @@ func TestMacMenuBar(t *testing.T) {
 		t.Errorf("Settings from the app menu opened %q, want the Settings dialog", dialogs)
 	}
 
-	// Quit closes the window, which saves its note, and ends the app.
 	s.screen.KeyPress(unison.KeyEscape, mod.None)
 	run(kvitui.StdQuit)
 	select {
@@ -129,7 +360,7 @@ func TestMacMenuBar(t *testing.T) {
 // Replace there, and Cmd+H is left to the system, which hides the app. Here
 // Ctrl stands for Cmd, as OSMenuCommand does away from a Mac.
 func TestReplaceKeyOnMacForm(t *testing.T) {
-	s := openVaultMac(t)
+	s := openVaultOnMac(t, notes{"A.md": "The old fox\n"})
 	s.do(func() { s.w.Editor.FocusBlock(0, 0) })
 	s.screen.KeyPress(unison.KeyH, mod.Control)
 	s.screen.Sync()
@@ -155,24 +386,13 @@ func TestReplaceKeyOnMacForm(t *testing.T) {
 // File's lines are made each time the menu opens: a template added to the
 // vault is in New from template the next time.
 func TestMacMenuBarFileFollowsTheVault(t *testing.T) {
-	s := openVaultMac(t)
+	s := openVaultOnMac(t, notes{"A.md": "The old fox\n"})
 	templates := func() []string {
-		var out []string
-		s.do(func() {
-			for _, m := range s.w.Win.MenuBar().Menus() {
-				if m.Title != "&File" {
-					continue
-				}
-				for _, it := range m.Items {
-					if it.Text == "&New from template" {
-						for _, sub := range it.Items {
-							out = append(out, sub.Text)
-						}
-					}
-				}
-			}
-		})
-		return out
+		line := lineOf(barMenu(t, s, s.w, "File").Items, "New from template")
+		if line == nil {
+			t.Fatal("File has no New from template")
+		}
+		return lineTexts(line.Items)
 	}
 	if got := templates(); len(got) != 3 {
 		t.Fatalf("New from template lists %q, want the three built-in templates", got)
@@ -193,7 +413,7 @@ func TestMacMenuBarFileFollowsTheVault(t *testing.T) {
 // every key to the editor, which on a Mac answers Cmd itself, and the
 // system's menu takes Cmd+C, Cmd+X and Cmd+V before the window does.
 func TestMacEditKeysReachTheEditor(t *testing.T) {
-	s := openVaultMac(t)
+	s := openVaultOnMac(t, notes{"A.md": "The old fox\n"})
 	s.do(func() {
 		s.w.Editor.FormatBar = false
 		s.w.Editor.FocusBlock(0, 0)

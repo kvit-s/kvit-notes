@@ -128,8 +128,7 @@ func newNoteWindow(ui *kvitui.UI, doc *editor.Doc, path string) (*noteWindow, er
 		}
 		return closeOrHide == nil || closeOrHide()
 	}
-	app.InstallMenuBar(ui, w, func() []kvitui.MenuItem { return n.fileLines(false) }, nil,
-		func() { app.OpenSettings(ui, w, nil) })
+	app.InstallMenuBar(ui, w, n.openSettings, n.menuBarFile, nil)
 	app.AcceptDroppedNotes(w, func(p string) { openFileWindow(ui, p) })
 	n.update()
 	return n, nil
@@ -354,21 +353,24 @@ func (n *noteWindow) saveAs() {
 	n.save()
 }
 
-// fileMenu is the toolbar's File menu of a window editing one file.
+// fileMenu is the File menu on the toolbar of a window editing one file.
 func (n *noteWindow) fileMenu() []kvitui.MenuItem { return n.fileLines(true) }
 
-// fileLines are the File menu's lines, with Settings… or, for the macOS
-// menu bar, which has it in the app menu, without it.
+// menuBarFile is its File menu in the menu bar, where Settings… is in the
+// app menu.
+func (n *noteWindow) menuBarFile() []kvitui.MenuItem { return n.fileLines(false) }
+
+// fileLines are the File menu's lines, with Settings… or without it.
 func (n *noteWindow) fileLines(settings bool) []kvitui.MenuItem {
 	lines := []kvitui.MenuItem{
-		{Text: "Open File…", OnSelect: func() {
+		{Text: "Open File", Asks: true, OnSelect: func() {
 			d := unison.NewOpenDialog()
 			d.SetAllowedExtensions("md", "markdown", "txt")
 			if d.RunModal() && len(d.Paths()) > 0 {
 				openFileWindow(n.ui, d.Paths()[0])
 			}
 		}},
-		{Text: "Open Folder…", OnSelect: func() {
+		{Text: "Open Folder", Asks: true, OnSelect: func() {
 			d := unison.NewOpenDialog()
 			d.SetCanChooseFiles(false)
 			d.SetCanChooseDirectories(true)
@@ -384,14 +386,17 @@ func (n *noteWindow) fileLines(settings bool) []kvitui.MenuItem {
 		}},
 		{Separator: true},
 		{Text: "Save", Key: unison.KeyBinding{KeyCode: unison.KeyS, Modifiers: mod.OSMenuCommand()}, OnSelect: n.save},
-		{Text: "Save As…", OnSelect: n.saveAs},
+		{Text: "Save As", Asks: true, OnSelect: n.saveAs},
 		{Separator: true},
 	}
 	if settings {
-		lines = append(lines, kvitui.MenuItem{Text: "Settings", Asks: true, OnSelect: func() { app.OpenSettings(n.ui, n.win, nil) }})
+		lines = append(lines, kvitui.MenuItem{Text: "Settings", Asks: true, OnSelect: n.openSettings})
 	}
 	return append(lines, kvitui.MenuItem{Text: "Keyboard shortcuts", Asks: true, OnSelect: func() { app.OpenShortcuts(n.ui, n.win) }})
 }
+
+// openSettings shows the settings over this window.
+func (n *noteWindow) openSettings() { app.OpenSettings(n.ui, n.win, nil) }
 
 // openFileWindow opens a Markdown file on its own in a new window.
 func openFileWindow(ui *kvitui.UI, path string) { _, _ = openNoteFile(ui, path) }

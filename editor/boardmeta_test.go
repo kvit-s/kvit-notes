@@ -279,6 +279,23 @@ func TestDuePickerPickAndClear(t *testing.T) {
 	if !ok || year != 2026 || month != 8 || selected != "2026-08-01" {
 		t.Fatalf("the picker should open on the card's month: %d-%d %q", year, month, selected)
 	}
+	// The weekdays and each week are a line of seven, left to right.
+	s.Do(func() {
+		rows := e.duePick.grid.Children()
+		if len(rows) < 5 {
+			t.Fatalf("the month has %d rows", len(rows))
+		}
+		for i, row := range rows {
+			days := row.Children()
+			for j := 1; j < len(days); j++ {
+				a, b := days[j-1].FrameRect(), days[j].FrameRect()
+				if mid := b.CenterY() - a.CenterY(); mid < -1 || mid > 1 || b.X <= a.X {
+					t.Errorf("row %d: day %d at %v is not right of day %d at %v", i, j, b, j-1, a)
+					return
+				}
+			}
+		}
+	})
 	s.Do(func() { e.ShiftDueMonth(1) })
 	s.Do(func() { _, _, _, month, _, _ = e.DuePickerOpen() })
 	if month != 9 {

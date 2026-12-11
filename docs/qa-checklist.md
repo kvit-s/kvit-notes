@@ -189,10 +189,11 @@ in the Dock. `~/Documents/Kvit` now exists.
 **MD-4. The menu bar.** Look at the menu bar at the top of the screen while
 the window is in front, and open its menus. *Expect:* a "Kvit Notes" menu
 holding About Kvit Notes (greyed out), Settings… (Cmd+,), Services, Hide
-Kvit Notes (Cmd+H), Hide Others, Show All and Quit (Cmd+Q); File, with the
-lines of the toolbar's File button except Settings…; Edit, with Undo,
-Redo, Cut, Copy, Paste and Select All; View, with the toolbar's View lines;
-and Window, with Minimize and Zoom. Settings… opens the Settings dialog
+Kvit Notes (Cmd+H), Hide Others, Show All and Quit (Cmd+Q); File, from
+Open File… to Keyboard shortcuts…, without Settings…; Edit, with Undo,
+Redo, Cut, Copy, Paste and Select All; View, from Sidebar to Focus editor;
+and Window, with Minimize and Zoom. The window's toolbar has no File or
+View button, since those menus are in the menu bar. Settings… opens the Settings dialog
 over the window; Cmd+H hides the app, and clicking its Dock icon shows it
 again. In a note, select a word and choose Edit, Copy, then Edit, Paste
 elsewhere: the word is pasted.
@@ -262,9 +263,10 @@ the one before.
 
 **F-1. The first window.** *Expect:*
 
-- Across the top, a toolbar: File, View, Back and Forward arrows, a "Block
-  type" list, the format buttons (B, I, U, S, `<>`, H, x², x₂, Link, A),
-  three alignment buttons, and Insert.
+- Across the top, a toolbar: File, View (on macOS these two are in the
+  menu bar instead), Back and Forward arrows, a "Block type" list, the
+  format buttons (B, I, U, S, `<>`, H, x², x₂, Link, A), three alignment
+  buttons, and Insert.
 - At the left, the sidebar: "Notes", a "Search all notes" field, then "All
   Notes", "★ Favorites", "Folders" and "Trash". Next to it the note list,
   headed "All Notes", holding one note, "Welcome".
@@ -360,7 +362,7 @@ and modified, the most recently changed first. Clicking a row opens that
 note.
 
 **F-9. Menus, settings and templates.** Press Alt+F (on macOS, click
-**File**). *Expect:* the File menu opens, from Open File… to Keyboard
+**File** in the menu bar). *Expect:* the File menu opens, from Open File… to Keyboard
 shortcuts…. Open **View**, **Theme**, **Dark**. *Expect:* the whole window
 turns dark. Open **File**, **Settings…**. *Expect:* the tabs "Appearance",
 "Typography", "General" and "This vault". "General" starts with "System
@@ -413,8 +415,9 @@ running, open `kvit-qa/Sample.md`:
 - Linux AppImage: `./Kvit_Notes-<version>-x86_64.AppImage ~/kvit-qa/Sample.md`.
 
 *Expect:* a second window, "Sample.md — Kvit Notes", with the note and its
-formula typeset; its toolbar has File but no View, and it has no sidebar
-or note list. Type a word and wait. *Expect:* the status line says
+formula typeset; its toolbar has File but no View (on macOS, no File
+either: the menu bar has File and no View), and it has no sidebar or note
+list. Type a word and wait. *Expect:* the status line says
 "Unsaved", then "Saved" about 2 seconds after the typing began, and the
 file has the word. Change a line of `Sample.md` in a text editor (Notepad,
 TextEdit, gedit) and save it there, then type a word in Kvit Notes.

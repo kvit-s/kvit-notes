@@ -27,7 +27,7 @@ components:
 
   - name: Kvit UI (kvit-ui)
     go_module: github.com/kvit-s/kvit-ui
-    version: v0.0.0-20261211023439-4ca0d7d868cd
+    version: v0.0.0-20261211053944-cead0f462151
     spdx: MPL-2.0 AND (Unlicense OR BSD-3-Clause)
     origin: https://github.com/kvit-s/kvit-ui (the Kvit component library, the
       same project as Kvit Notes). It includes a modified copy of go-text's

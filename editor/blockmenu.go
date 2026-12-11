@@ -16,6 +16,7 @@ import (
 // blockCommand is one line of the block menu, or of a submenu.
 type blockCommand struct {
 	label string
+	asks  bool // the line asks for more before acting, so kvit-ui adds "…"
 	sep   bool // a separator above this line
 	run   func(e *Editor, ids []int64)
 	more  []blockCommand // the submenu this line opens
@@ -25,11 +26,11 @@ type blockCommand struct {
 
 var blockCommands = []blockCommand{
 	{label: "&Copy", run: func(e *Editor, ids []int64) { e.copyMarkdown(e.blocksMarkdown(ids)) }},
-	{label: "Copy &as…", more: []blockCommand{
+	{label: "Copy &as", more: []blockCommand{
 		{label: "&Markdown", run: func(e *Editor, ids []int64) { unison.ClipboardSetText(e.blocksMarkdown(ids)) }},
 		{label: "&Plain text", run: func(e *Editor, ids []int64) { unison.ClipboardSetText(e.blocksPlain(ids)) }},
 	}},
-	{label: "&Export…", run: func(e *Editor, ids []int64) {
+	{label: "&Export", asks: true, run: func(e *Editor, ids []int64) {
 		if e.OnExport != nil {
 			e.OnExport(ids)
 		}
@@ -47,7 +48,7 @@ var blockCommands = []blockCommand{
 		{label: "&5 lines", run: func(e *Editor, ids []int64) { e.Doc.SetAttr(ids, "dropcap", "5") }},
 	}},
 	{label: "Remove &line breaks", run: func(e *Editor, ids []int64) { e.Doc.JoinLines(ids) }},
-	{label: "Edit &URL…", only: "embed", run: func(e *Editor, ids []int64) {
+	{label: "Edit &URL", asks: true, only: "embed", run: func(e *Editor, ids []int64) {
 		for _, id := range ids {
 			if b := e.Doc.Block(id); b != nil {
 				if ref, ok := ParseImageLine(strings.TrimSpace(b.Text)); ok && isEmbed(ref) {
@@ -101,12 +102,16 @@ func turnInto() []blockCommand {
 	return out
 }
 
-// BlockMenuCommands are the block menu's lines, in order, and for a line
-// that opens a submenu, the submenu's lines under its label.
+// BlockMenuCommands are the block menu's lines, in order, as the menu shows
+// their words, and for a line that opens a submenu, the submenu's lines
+// under its label.
 func BlockMenuCommands() (lines []string, more map[string][]string) {
 	more = map[string][]string{}
 	for _, c := range blockCommands {
 		label, _, _ := kvitui.AccessText(c.label)
+		if c.asks {
+			label += "…"
+		}
 		lines = append(lines, label)
 		for _, m := range c.more {
 			sub, _, _ := kvitui.AccessText(m.label)
@@ -240,7 +245,7 @@ func (e *Editor) menuItems(cmds []blockCommand, ids []int64) []kvitui.MenuItem {
 		}
 		if c.more != nil {
 			sub := e.menuItems(c.more, ids)
-			if c.label == "Copy &as…" && e.BlocksHTML != nil {
+			if c.label == "Copy &as" && e.BlocksHTML != nil {
 				sub = append(sub, kvitui.MenuItem{Text: "&HTML", OnSelect: func() {
 					unison.ClipboardSetText(e.BlocksHTML(e.Doc.Blocks, e.IndexesOf(ids)))
 				}})
@@ -249,7 +254,7 @@ func (e *Editor) menuItems(cmds []blockCommand, ids []int64) []kvitui.MenuItem {
 			continue
 		}
 		c := c
-		items = append(items, kvitui.MenuItem{Text: c.label, OnSelect: func() {
+		items = append(items, kvitui.MenuItem{Text: c.label, Asks: c.asks, OnSelect: func() {
 			c.run(e, ids)
 			e.touched()
 			e.changed()

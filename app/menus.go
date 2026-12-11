@@ -1,8 +1,8 @@
 package app
 
-// The toolbar's File and View menus: opening vaults and files, saving,
-// templates, import, export and settings; and which panes and modes are on,
-// the theme, and reduced motion. And on macOS, the menu bar.
+// The File and View menus, on the toolbar and, on the macOS form, in the
+// menu bar: opening vaults and files, saving, templates, import, export and
+// settings; and which panes and modes are on, the theme, and reduced motion.
 
 import (
 	"os"
@@ -22,12 +22,66 @@ import (
 // command sets it, since that window is the command's.
 var OpenFile func(ui *kvitui.UI, path string)
 
-// fileMenu is the toolbar's File menu.
+// InstallMenuBar gives a main window, a vault's or a note file's, its menu
+// bar on the macOS form. On a Mac that is the system's menu bar, which
+// kvit-ui fills from the bar of the window in front, so each window's lines
+// act on that window. The bar has the app menu, with Settings… (Cmd+,),
+// Hide (Cmd+H), Hide Others, Show All and Quit (Cmd+Q); File, with the lines
+// file makes each time the menu opens; Edit, with Undo, Redo, Cut, Copy,
+// Paste and Select all; View, with the lines view makes, when view is not
+// nil, for a window with no View menu; and Window. settings opens Settings
+// over this window. With File and View in the bar, the toolbar leaves out
+// its File and View buttons. The Windows form, which Windows and Linux
+// take, has no bar: File and View are the toolbar's buttons there.
+//
+// file and view must only read: kvit-ui also calls them when the bar is put
+// in the window and, on a Mac, when the system looks for a shortcut key. The
+// keys their lines show (Save, Backlinks, Focus mode) are answered by the
+// system's menu on a Mac and by the window's own keys elsewhere.
+//
+// The Edit commands have no Run: the editor carries them out while it has
+// the keyboard (installEditCommands in the editor package), a text field
+// carries out its own, and elsewhere they are disabled.
+func InstallMenuBar(ui *kvitui.UI, win *kvitui.Window, settings func(), file, view func() []kvitui.MenuItem) {
+	if ui.Form() != kvitui.FormMac {
+		return
+	}
+	edit := []*kvitui.Command{
+		{Std: kvitui.StdUndo}, {Std: kvitui.StdRedo},
+		{Std: kvitui.StdCut}, {Std: kvitui.StdCopy}, {Std: kvitui.StdPaste},
+		{Std: kvitui.StdSelectAll},
+	}
+	openSettings := func() {
+		// Settings over a window that closing hid in the tray shows the
+		// window first.
+		if win == hiddenToTray {
+			ShowKvit()
+		}
+		settings()
+	}
+	bar := kvitui.NewMenuBar(ui).
+		Add(edit...).
+		Add(&kvitui.Command{Std: kvitui.StdSettings, Run: openSettings}, &kvitui.Command{Std: kvitui.StdQuit, Run: Quit})
+	if file != nil {
+		bar.AddToFunc(kvitui.MenuFile, file)
+	}
+	if view != nil {
+		bar.AddToFunc(kvitui.MenuView, view)
+	}
+	win.SetMenuBar(bar)
+}
+
+// fileMenu is the File menu on the toolbar.
 func (w *Window) fileMenu() []kvitui.MenuItem { return w.fileLines(true) }
 
+// menuBarFile is the File menu in the menu bar, where Settings… is in the
+// app menu.
+func (w *Window) menuBarFile() []kvitui.MenuItem { return w.fileLines(false) }
+
 // fileLines are the File menu's lines, made each time it opens, with
-// Settings… among them or without it, as the macOS menu bar has it in the
-// app menu. They only read: kvit-ui may make them without opening the menu.
+// Settings… or without it. They only read, since kvit-ui may make them
+// without opening the menu: the built-in templates are written when the
+// window opens.
 func (w *Window) fileLines(settings bool) []kvitui.MenuItem {
 	var recent []kvitui.MenuItem
 	for _, root := range w.prefs.strings("session.recentVaults") {
@@ -38,40 +92,33 @@ func (w *Window) fileLines(settings bool) []kvitui.MenuItem {
 		templates = append(templates, kvitui.MenuItem{Text: kvitui.PlainMenuText(name), OnSelect: func() { w.newFromTemplate(name) }})
 	}
 	noVaultWrites := w.Vault.ReadOnly
-	return []kvitui.MenuItem{
-		{Text: "&Open File…", Disabled: OpenFile == nil, OnSelect: w.openFileDialog},
-		{Text: "Open &Folder…", OnSelect: func() { w.openFolderDialog(false) }},
-		{Text: "Open Folder in New &Window…", OnSelect: func() { w.openFolderDialog(true) }},
+	lines := []kvitui.MenuItem{
+		{Text: "&Open File", Asks: true, Disabled: OpenFile == nil, OnSelect: w.openFileDialog},
+		{Text: "Open &Folder", Asks: true, OnSelect: func() { w.openFolderDialog(false) }},
+		{Text: "Open Folder in New &Window", Asks: true, OnSelect: func() { w.openFolderDialog(true) }},
 		{Separator: true},
 		{Text: "&Save", Key: unison.KeyBinding{KeyCode: unison.KeyS, Modifiers: mod.OSMenuCommand()},
 			Disabled: w.open == nil, OnSelect: w.saveNow},
-		{Text: "Save &As…", Disabled: w.open == nil, OnSelect: w.saveAs},
+		{Text: "Save &As", Asks: true, Disabled: w.open == nil, OnSelect: w.saveAs},
 		{Separator: true},
 		{Text: "Open &Recent", Disabled: len(recent) == 0, Items: recent},
 		{Separator: true},
 		{Text: "&New from template", Disabled: noVaultWrites || len(templates) == 0, Items: templates},
-		{Text: "&Manage templates…", Disabled: noVaultWrites, OnSelect: w.openTemplates},
-		{Text: editor.KeyNames("&Quick capture note… (Ctrl+Alt+N)"), Disabled: noVaultWrites, OnSelect: w.openCapture},
+		{Text: "&Manage templates", Asks: true, Disabled: noVaultWrites, OnSelect: w.openTemplates},
+		{Text: "&Quick capture note", Asks: true, Key: unison.KeyBinding{KeyCode: unison.KeyN, Modifiers: mod.OSMenuCommand() | mod.Option},
+			Disabled: noVaultWrites, OnSelect: w.openCapture},
 		{Separator: true},
-		{Text: "&Import…", Disabled: noVaultWrites, OnSelect: w.openImport},
-		{Text: "&Export…", OnSelect: w.openExport},
+		{Text: "&Import", Asks: true, Disabled: noVaultWrites, OnSelect: w.openImport},
+		{Text: "&Export", Asks: true, OnSelect: w.openExport},
 		{Separator: true},
-		settingsLine(settings, w.openSettings),
-		{Text: "&Keyboard shortcuts…", OnSelect: w.openShortcuts},
 	}
+	if settings {
+		lines = append(lines, kvitui.MenuItem{Text: "Se&ttings", Asks: true, OnSelect: w.openSettings})
+	}
+	return append(lines, kvitui.MenuItem{Text: "&Keyboard shortcuts", Asks: true, OnSelect: w.openShortcuts})
 }
 
-// settingsLine is the File menu's Settings… line, or with settings false,
-// as on the macOS menu bar, which has it in the app menu, a separator,
-// which the menu draws as nothing beside the one before it.
-func settingsLine(settings bool, open func()) kvitui.MenuItem {
-	if !settings {
-		return kvitui.MenuItem{Separator: true}
-	}
-	return kvitui.MenuItem{Text: "Se&ttings", Asks: true, OnSelect: open}
-}
-
-// viewMenu is the View menu.
+// viewMenu is the View menu, on the toolbar and in the menu bar.
 func (w *Window) viewMenu() []kvitui.MenuItem {
 	var themes []kvitui.MenuItem
 	for _, id := range tokens.AvailableThemes() {
@@ -119,43 +166,6 @@ func (w *Window) viewMenu() []kvitui.MenuItem {
 		{Separator: true},
 		{Text: "Focus e&ditor", OnSelect: func() { w.Editor.RequestFocus() }},
 	}
-}
-
-// InstallMenuBar gives a main window, a vault's or a note file's, the menu
-// bar of the macOS form. On a Mac that is the system's menu bar: the app
-// menu, with Settings… (Cmd+,), Hide (Cmd+H), Hide Others, Show All and Quit
-// (Cmd+Q); File, with the lines file makes each time it opens; Edit, whose
-// Undo, Redo, Cut, Copy, Paste and Select all reach the editor through the
-// handlers it installs; View, with the lines view makes, when view is not
-// nil; and Window. The app has one system menu bar, which kvit-ui fills
-// from the bar of the window in front, so each window's lines act on it.
-// settings opens Settings over this window. The toolbar's File and View
-// buttons stay. On the Windows form, which Windows and Linux take, it does
-// nothing: their menus are the toolbar's.
-func InstallMenuBar(ui *kvitui.UI, win *kvitui.Window, file, view func() []kvitui.MenuItem, settings func()) {
-	if ui.Form() != kvitui.FormMac {
-		return
-	}
-	bar := kvitui.NewMenuBar(ui).Add(
-		&kvitui.Command{Std: kvitui.StdUndo}, &kvitui.Command{Std: kvitui.StdRedo},
-		&kvitui.Command{Std: kvitui.StdCut}, &kvitui.Command{Std: kvitui.StdCopy},
-		&kvitui.Command{Std: kvitui.StdPaste}, &kvitui.Command{Std: kvitui.StdSelectAll},
-		&kvitui.Command{Std: kvitui.StdSettings, Run: func() {
-			// Settings over a window closing hid in the tray shows it first.
-			if win == hiddenToTray {
-				ShowKvit()
-			}
-			settings()
-		}},
-		&kvitui.Command{Std: kvitui.StdQuit, Run: Quit},
-	)
-	if file != nil {
-		bar.AddToFunc(kvitui.MenuFile, file)
-	}
-	if view != nil {
-		bar.AddToFunc(kvitui.MenuView, view)
-	}
-	win.SetMenuBar(bar)
 }
 
 // toggleFocus turns focus mode on or off (F11): the editor alone, its text

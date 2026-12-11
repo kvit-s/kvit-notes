@@ -965,7 +965,7 @@ func TestBlockMenuHasExport(t *testing.T) {
 		items := e.menuItems(blockCommands, []int64{e.Doc.Blocks[1].ID})
 		for _, it := range items {
 			name, _, _ := kvitui.AccessText(it.Text)
-			if name == "Export…" {
+			if name == "Export" && it.Asks {
 				it.OnSelect()
 			}
 		}

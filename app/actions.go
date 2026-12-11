@@ -86,7 +86,7 @@ func (w *Window) noteMenu(e *vault.Entry) []kvitui.MenuItem {
 		fav = "Remove from favorites"
 	}
 	return []kvitui.MenuItem{
-		{Text: "Rename…", OnSelect: func() { w.askRename(e) }},
+		{Text: "Rename", Asks: true, OnSelect: func() { w.askRename(e) }},
 		{Text: pin, OnSelect: func() { w.changeMeta(e, func(p *vault.Page) { p.SetPinned(!e.Pinned) }) }},
 		{Text: fav, OnSelect: func() { w.changeMeta(e, func(p *vault.Page) { p.SetFavorite(!e.Favorite) }) }},
 		{Separator: true},
@@ -97,15 +97,15 @@ func (w *Window) noteMenu(e *vault.Entry) []kvitui.MenuItem {
 func (w *Window) folderMenu(folder string) []kvitui.MenuItem {
 	return []kvitui.MenuItem{
 		{Text: "&New note", OnSelect: func() { w.scope = Scope{Kind: ScopeFolder, Path: folder}; w.newNote() }},
-		{Text: "New &subfolder…", OnSelect: func() { w.scope = Scope{Kind: ScopeFolder, Path: folder}; w.newFolder() }},
-		{Text: "&Rename…", OnSelect: func() { w.askRenameFolder(folder) }},
+		{Text: "New &subfolder", Asks: true, OnSelect: func() { w.scope = Scope{Kind: ScopeFolder, Path: folder}; w.newFolder() }},
+		{Text: "&Rename", Asks: true, OnSelect: func() { w.askRenameFolder(folder) }},
 		{Text: "&Color", Items: w.colorItems(w.Vault.State.Folders[folder].Color, func(c string) {
 			w.Vault.State.SetFolderColor(folder, c)
 			_ = w.Vault.SaveState()
 			w.refreshScopes()
 		})},
 		{Separator: true},
-		{Text: "&Delete…", Danger: true, OnSelect: func() { w.confirmTrashFolder(folder) }},
+		{Text: "&Delete", Asks: true, Danger: true, OnSelect: func() { w.confirmTrashFolder(folder) }},
 	}
 }
 
@@ -380,14 +380,14 @@ func (w *Window) colorItems(current string, set func(color string)) []kvitui.Men
 // tagMenu is a tag's menu in the sidebar.
 func (w *Window) tagMenu(tag string) []kvitui.MenuItem {
 	return []kvitui.MenuItem{
-		{Text: "&Rename…", OnSelect: func() { w.askRenameTag(tag) }},
+		{Text: "&Rename", Asks: true, OnSelect: func() { w.askRenameTag(tag) }},
 		{Text: "&Color", Items: w.colorItems(w.Vault.State.TagColors[tag], func(c string) {
 			w.Vault.State.SetTagColor(tag, c)
 			_ = w.Vault.SaveState()
 			w.refreshScopes()
 		})},
 		{Separator: true},
-		{Text: "&Delete…", Danger: true, OnSelect: func() { w.confirmDeleteTag(tag) }},
+		{Text: "&Delete", Asks: true, Danger: true, OnSelect: func() { w.confirmDeleteTag(tag) }},
 	}
 }
 

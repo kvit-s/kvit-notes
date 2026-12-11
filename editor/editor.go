@@ -236,7 +236,7 @@ func New(ui *kvitui.UI, doc *Doc) *Editor {
 	e.SetSizer(e.sizes)
 	e.DrawCallback = e.draw
 	e.KeyDownCallback = e.keyDown
-	e.installEditHandlers()
+	e.installEditCommands()
 	e.RuneTypedCallback = e.runeTyped
 	e.MouseDownCallback = e.mouseDown
 	e.MouseDragCallback = e.mouseDrag

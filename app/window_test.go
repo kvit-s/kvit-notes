@@ -37,6 +37,13 @@ type notes map[string]string
 func openVault(t *testing.T, n notes) *session {
 	t.Helper()
 	root := t.TempDir()
+	writeNotes(t, root, n)
+	return openVaultAt(t, root)
+}
+
+// writeNotes writes notes into a folder; a path ending in / is a folder.
+func writeNotes(t *testing.T, root string, n notes) {
+	t.Helper()
 	for rel, text := range n {
 		p := filepath.Join(root, filepath.FromSlash(rel))
 		if strings.HasSuffix(rel, "/") {
@@ -52,7 +59,6 @@ func openVault(t *testing.T, n notes) *session {
 			t.Fatal(err)
 		}
 	}
-	return openVaultAt(t, root)
 }
 
 // openVaultAt opens a vault folder in a window on a headless screen.
@@ -63,7 +69,8 @@ func openVaultAt(t *testing.T, root string) *session {
 
 // openVaultIn opens a vault folder in a window on a headless screen, in
 // one of kvit-ui's forms: the Windows form, which Windows and Linux take,
-// or the macOS form.
+// or the macOS form, which here draws the menus of the Mac's menu bar in
+// the window.
 func openVaultIn(t *testing.T, root string, form kvitui.Form) *session {
 	t.Helper()
 	v, err := vault.Open(root)

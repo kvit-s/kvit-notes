@@ -637,7 +637,7 @@ func (e *Editor) cardItems(id int64, col, index int) []kvitui.MenuItem {
 	}
 	return []kvitui.MenuItem{
 		{Text: "&Edit card", OnSelect: func() { e.editCard(e.Doc.Index(id), col, index) }},
-		{Text: "La&bels and due date…", OnSelect: func() { e.OpenCardDetails(e.Doc.Index(id), col, index) }},
+		{Text: "La&bels and due date", Asks: true, OnSelect: func() { e.OpenCardDetails(e.Doc.Index(id), col, index) }},
 		{Text: "&Move to column", Items: moves, Disabled: len(moves) == 0},
 		{Separator: true},
 		{Text: "&Delete card", Danger: true, OnSelect: func() { apply(kanban.RemoveCard(e.Doc.Block(id).Text, col, index)) }},

@@ -1,8 +1,9 @@
 package app
 
-// The strip across the top of a window: the File and View menus, Back and
-// Forward, the kind of block the caret is in, the inline formats and text
-// colour, alignment, and Insert.
+// The strip across the top of a window: the File and View menus (in the
+// menu bar instead on the macOS form), Back and Forward, the kind of block
+// the caret is in, the inline formats and text colour, alignment, and
+// Insert.
 
 import (
 	"runtime"
@@ -22,7 +23,9 @@ const ToolbarHeight = 36
 // ToolbarHooks are what the strip's window-level buttons do; a nil hook
 // leaves its button out, as a window over a single file has no history.
 type ToolbarHooks struct {
-	// File and View build the menus of those names when they open.
+	// File and View build the menus of those names when they open. On the
+	// macOS form their buttons are left out, since InstallMenuBar puts the
+	// menus in the menu bar.
 	File, View func() []kvitui.MenuItem
 	// Back and Forward move through the notes opened.
 	Back, Forward func()
@@ -78,17 +81,21 @@ func NewToolbar(ui *kvitui.UI, ed *editor.Editor, hooks ToolbarHooks) *Toolbar {
 		t.menus[key] = b
 		view = append(view, b)
 	}
-	if hooks.File != nil {
+	if hooks.File != nil && !ui.Mac() {
 		menuButton("File", unison.KeyF, hooks.File)
 	}
-	if hooks.View != nil {
+	if hooks.View != nil && !ui.Mac() {
 		menuButton("View", unison.KeyV, hooks.View)
 	}
 	if hooks.Back != nil {
-		back := kvitui.NewIconButton(ui, "arrow-left", editor.KeyNames("Back (Alt+Left)"))
-		back.OnClick = hooks.Back
-		forward := kvitui.NewIconButton(ui, "arrow-right", editor.KeyNames("Forward (Alt+Right)"))
-		forward.OnClick = hooks.Forward
+		// The commands give the buttons their names and their keys, which
+		// kvit-ui writes in each form's way in the tooltip. The window's own
+		// key handling runs Alt+Left and Alt+Right (Window.keyDown), so the
+		// commands are not added to the window.
+		back := kvitui.NewCommandIconButton(ui, &kvitui.Command{Name: "Back", Symbol: "arrow-left",
+			Shortcut: kvitui.Keys(unison.KeyLeft, kvitui.ModAlt), Run: hooks.Back})
+		forward := kvitui.NewCommandIconButton(ui, &kvitui.Command{Name: "Forward", Symbol: "arrow-right",
+			Shortcut: kvitui.Keys(unison.KeyRight, kvitui.ModAlt), Run: hooks.Forward})
 		view = append(view, back, forward)
 	}
 
@@ -153,8 +160,14 @@ func NewToolbar(ui *kvitui.UI, ed *editor.Editor, hooks ToolbarHooks) *Toolbar {
 	t.menus[unison.KeyI] = insertBtn
 	insert = append(insert, insertBtn)
 
+	// On the macOS form File and View are in the menu bar, so the first
+	// group is Back and Forward alone.
+	first := "Menus and history"
+	if ui.Mac() {
+		first = "History"
+	}
 	t.groups = []toolbarGroup{
-		{key: "toolbar.showView", label: "Menus and history", parts: view, on: true},
+		{key: "toolbar.showView", label: first, parts: view, on: true},
 		{key: "toolbar.showBlockType", label: "Block type", parts: block, on: true},
 		{key: "toolbar.showFormatting", label: "Formatting", parts: format, on: true},
 		{key: "toolbar.showInsert", label: "Insert", parts: insert, on: true},

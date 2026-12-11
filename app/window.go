@@ -115,6 +115,9 @@ type Window struct {
 	trashList []vault.Trashed // what the list shows in the trash scope
 	trashed   *vault.Trashed  // the trashed note shown read-only, or nil
 	addButton *kvitui.IconButton
+	// newNoteCmd and emptyTrashCmd are what addButton runs: a new note, or
+	// in the trash, emptying it.
+	newNoteCmd, emptyTrashCmd *kvitui.Command
 
 	capture *kvitui.Window // the quick capture window, while it is open
 	finder  *finder        // the find bar, made the first time it opens
@@ -226,8 +229,12 @@ func Open(ui *kvitui.UI, v *vault.Vault) (*Window, error) {
 	w.sortBy = "modified"
 	w.heading = kvitui.NewLabel(ui, "All Notes")
 	w.heading.Role, w.heading.Ink = kvitui.RoleStrong, kvitui.InkTextSecondary
-	w.addButton = kvitui.NewIconButton(ui, "plus", editor.KeyNames("New note (Ctrl+N)"))
-	w.addButton.OnClick = w.addOrEmpty
+	// Ctrl+N is the window's own key (keyDown); the command gives the
+	// button its name and the key its tooltip shows on the Windows form.
+	w.newNoteCmd = &kvitui.Command{Name: "New note", Symbol: "plus", Shortcut: kvitui.Keys(unison.KeyN, kvitui.ModPrimary),
+		Run: w.newNote}
+	w.emptyTrashCmd = &kvitui.Command{Name: "Empty the trash", Symbol: "trash", Run: w.confirmEmptyTrash}
+	w.addButton = kvitui.NewCommandIconButton(ui, w.newNoteCmd)
 	sortBy := kvitui.NewSelect(ui, "Sort notes by",
 		kvitui.Option{Value: "modified", Label: "Modified"},
 		kvitui.Option{Value: "created", Label: "Created"},
@@ -375,7 +382,7 @@ func Open(ui *kvitui.UI, v *vault.Vault) (*Window, error) {
 	if !v.ReadOnly {
 		v.SeedTemplates()
 	}
-	InstallMenuBar(ui, win, func() []kvitui.MenuItem { return w.fileLines(false) }, w.viewMenu, w.openSettings)
+	InstallMenuBar(ui, win, w.openSettings, w.menuBarFile, w.viewMenu)
 	AcceptDroppedNotes(win, w.openDropped)
 
 	w.hidden = !w.prefs.bool("panels.visible", true)
@@ -437,16 +444,6 @@ func (w *Window) forget() {
 	if len(windows) > 0 {
 		windows[0].recordOpenVaults()
 	}
-}
-
-// addOrEmpty is the note list's button: a new note, or in the trash,
-// emptying it.
-func (w *Window) addOrEmpty() {
-	if w.scope.Kind == ScopeTrash {
-		w.confirmEmptyTrash()
-		return
-	}
-	w.newNote()
 }
 
 // stateColour is a folder's or tag's colour as collection.json keeps it
@@ -978,9 +975,9 @@ func (w *Window) inScope(e *vault.Entry) bool {
 // refreshList rebuilds the note list for the current scope, pinned notes
 // first, the most recently changed next.
 func (w *Window) refreshList() {
-	w.addButton.Symbol, w.addButton.Label = "plus", editor.KeyNames("New note (Ctrl+N)")
+	w.addButton.Command = w.newNoteCmd
 	if w.scope.Kind == ScopeTrash {
-		w.addButton.Symbol, w.addButton.Label = "trash", "Empty the trash"
+		w.addButton.Command = w.emptyTrashCmd
 		w.showSearch(false)
 		w.refreshTrash()
 		return
