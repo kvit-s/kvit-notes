@@ -96,7 +96,9 @@ func remotePicture(stored string) bool {
 // Loader is what Editor.LoadImage takes for these folders: each picture
 // found by Resolve, read once and kept while the file is unchanged, and a
 // picture wider than the text column is ever drawn scaled down as it is
-// read. A web address is refused; the editor draws it as a card.
+// read. A GIF of several frames is answered as a *MovingStill, which reads
+// the file again when the picture is to play. A web address is refused; the
+// editor draws it as a card.
 func (f PictureFolders) Loader() func(stored string) (unison.Drawable, error) {
 	type kept struct {
 		img      unison.Drawable
@@ -130,7 +132,7 @@ func (f PictureFolders) Loader() func(stored string) (unison.Drawable, error) {
 		if err != nil {
 			return nil, err
 		}
-		img, err := decodePicture(data, filepath.Ext(path))
+		img, err := decodePicture(data, filepath.Ext(path), func() ([]byte, error) { return os.ReadFile(path) })
 		if err != nil {
 			return nil, err
 		}
@@ -149,14 +151,25 @@ const (
 )
 
 // decodePicture turns picture bytes into something to draw, scaled down to
-// maxPictureWidth.
-func decodePicture(data []byte, ext string) (unison.Drawable, error) {
+// maxPictureWidth. A GIF of several frames is a *MovingStill whose Read is
+// read, or the bytes themselves when read is nil.
+func decodePicture(data []byte, ext string, read func() ([]byte, error)) (unison.Drawable, error) {
 	if strings.EqualFold(ext, ".svg") {
 		svg, err := unison.NewSVGFromReader(bytes.NewReader(data))
 		if err != nil {
 			return nil, err
 		}
 		return svgPicture{svg}, nil
+	}
+	if IsMovingGIF(data) {
+		if read == nil {
+			read = func() ([]byte, error) { return data, nil }
+		}
+		if still, err := NewMovingStill(data, maxPictureWidth, read); err == nil {
+			return still, nil
+		}
+		// A GIF whose frames Go cannot read is drawn as the decoder below
+		// reads its first frame.
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {

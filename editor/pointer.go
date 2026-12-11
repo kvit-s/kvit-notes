@@ -521,10 +521,12 @@ func (e *Editor) mouseMove(where geom.Point, _ mod.Modifiers) bool {
 		e.MarkForRedraw()
 	}
 	e.updateBoardHover(where)
+	e.pointMoving(where, true)
 	return true
 }
 
 func (e *Editor) mouseExit() bool {
+	e.pointMoving(geom.Point{}, false)
 	if e.hover != 0 || e.part != partNone {
 		e.hover, e.part = 0, partNone
 		e.MarkForRedraw()

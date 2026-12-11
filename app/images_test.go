@@ -5,8 +5,13 @@ package app
 // (only when drawn).
 
 import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/gif"
 	"testing"
 
+	"github.com/kvit-s/kvit-notes/editor"
 	"github.com/richardwilkes/toolbox/v2/geom"
 	"github.com/richardwilkes/unison"
 )
@@ -48,5 +53,41 @@ func TestImageCacheEvictsOverBudget(t *testing.T) {
 	}
 	if _, ok := c.get("b"); !ok {
 		t.Error("only the oldest entry should go")
+	}
+}
+
+// A GIF of several frames is loaded as the editor's moving still, which
+// plays while the pointer is on it: a file's is read again to play, and a
+// picture from the web keeps its bytes, which count in its size.
+func TestAMovingGIFIsLoadedAsAMovingStill(t *testing.T) {
+	palette := color.Palette{color.RGBA{A: 255}, color.RGBA{R: 255, A: 255}}
+	g := &gif.GIF{Delay: []int{10, 10}, Config: image.Config{ColorModel: palette, Width: 30, Height: 20}}
+	for _, c := range []uint8{0, 1} {
+		f := image.NewPaletted(image.Rect(0, 0, 30, 20), palette)
+		for i := range f.Pix {
+			f.Pix[i] = c
+		}
+		g.Image = append(g.Image, f)
+	}
+	var data bytes.Buffer
+	if err := gif.EncodeAll(&data, g); err != nil {
+		t.Fatal(err)
+	}
+	reread := []byte("read again")
+	d, size, err := decodeImage(data.Bytes(), ".gif", func() ([]byte, error) { return reread, nil })
+	still, ok := d.(*editor.MovingStill)
+	if err != nil || !ok || still.LogicalSize() != geom.NewSize(30, 20) || size != 30*20*4 {
+		t.Fatalf("a moving GIF file was loaded as %T, size %d (%v)", d, size, err)
+	}
+	if got, _ := still.Read(); !bytes.Equal(got, reread) {
+		t.Errorf("its Read answered %q, want the file read again", got)
+	}
+	d, size, err = decodeImage(data.Bytes(), ".gif", nil)
+	still, ok = d.(*editor.MovingStill)
+	if err != nil || !ok || size != 30*20*4+data.Len() {
+		t.Fatalf("a moving GIF from the web was loaded as %T, size %d (%v)", d, size, err)
+	}
+	if got, _ := still.Read(); !bytes.Equal(got, data.Bytes()) {
+		t.Error("a moving GIF from the web does not keep its bytes")
 	}
 }

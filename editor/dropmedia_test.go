@@ -5,10 +5,15 @@ package editor
 
 import (
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/kvit-s/kvit-notes/kanban"
+	kvitui "github.com/kvit-s/kvit-ui"
+	"github.com/kvit-s/kvit-ui/uitest"
+	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/drag"
 )
 
@@ -223,6 +228,52 @@ func TestLightboxOpensAndCloses(t *testing.T) {
 		e.CloseLightbox()
 		if _, _, open := e.Lightbox(); open {
 			t.Errorf("lightbox should be shut")
+		}
+	})
+}
+
+// In a long note scrolled in a region, the full-size picture is drawn in the
+// part of the note in view, a margin in from its edges, rather than sized and
+// centred on the whole note, where most of it would be out of view.
+func TestTheFullSizePictureIsDrawnInTheNoteInView(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), pngBytes(t, 160, 100), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var e *Editor
+	var pane *kvitui.Region
+	md := strings.Repeat("A paragraph above the picture.\n\n", 60) + "![A picture](pic.png)\n\n" +
+		strings.Repeat("A paragraph below it.\n\n", 60)
+	s := uitest.Open(t, uitest.Options{Width: 700, Height: 700}, func(ui *kvitui.UI) unison.Paneler {
+		e = New(ui, NewDoc(ParseMarkdown(md)))
+		e.LoadImage = PictureFolders{Base: dir}.Loader()
+		pane = kvitui.NewRegion(ui, e)
+		return holdAt(400, pane)
+	})
+	s.Sync()
+	at := -1
+	s.Do(func() {
+		for _, spot := range e.PictureSpots() {
+			at = spot.Block
+		}
+		pane.ScrollTo(e.RowRect(at).Y - 50)
+	})
+	s.Sync()
+	s.Do(func() {
+		e.OpenLightbox("pic.png", "A picture")
+		_, _, full, ok := e.lightboxPicture()
+		if !ok {
+			t.Fatal("the full-size picture has nothing to draw")
+		}
+		view := pane.RectToRoot(pane.ContentRect(false))
+		full.Point = e.PointToRoot(full.Point)
+		margin := e.px(24)
+		if full.Y < view.Y+margin-1 || full.Bottom() > view.Bottom()-margin+1 ||
+			full.X < view.X || full.Right() > view.Right() {
+			t.Errorf("the full-size picture is at %v in the window, out of the view %v", full, view)
+		}
+		if full.Height < view.Height-2*margin-1 {
+			t.Errorf("the full-size picture is %v tall in a view %v tall: it does not fill it", full.Height, view.Height)
 		}
 	})
 }

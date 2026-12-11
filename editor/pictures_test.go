@@ -82,6 +82,7 @@ func TestAPastedPictureIsStoredUnderANameOfItsOwn(t *testing.T) {
 }
 
 func TestTheLoaderReadsAPictureOnceAndAgainWhenItChanges(t *testing.T) {
+	startUnison(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "wide.png")
 	if err := os.WriteFile(path, pngBytes(t, 3000, 10), 0o644); err != nil {

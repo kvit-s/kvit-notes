@@ -206,13 +206,18 @@ func (e *Editor) pictureFor(ref ImageRef) picture {
 // ClearPictures drops every cached picture, so a policy set after the first
 // layout is read.
 func (e *Editor) ClearPictures() {
+	e.StillPicture()
 	clear(e.pictures)
 	e.generation++
 	e.changed()
 }
 
-// ForgetPicture drops a cached picture so an approval reloads it.
+// ForgetPicture drops a cached picture so an approval reloads it, and stops
+// it if it was playing.
 func (e *Editor) ForgetPicture(path string) {
+	if e.play != nil && e.play.path == path {
+		e.StillPicture()
+	}
 	delete(e.pictures, path)
 	e.generation++
 	e.changed()
@@ -339,20 +344,22 @@ func (e *Editor) drawPicture(gc *unison.Canvas, i int, at geom.Point) {
 	}
 	p := e.pictureFor(ref)
 	if p.img != nil {
+		img := e.pictureDrawn(ref, p)
 		if fx.shadow {
 			sh := geom.NewRect(r.X+e.px(4), r.Y+e.px(4), r.Width, r.Height)
 			e.fillRound(gc, sh, rad, t.TextFaint)
 		}
 		if fx.rounded {
 			n := clipRounded(gc, r, rad)
-			p.img.DrawInRect(gc, r, nil, nil)
+			img.DrawInRect(gc, r, nil, nil)
 			gc.RestoreToCount(n)
 		} else {
-			p.img.DrawInRect(gc, r, nil, nil)
+			img.DrawInRect(gc, r, nil, nil)
 		}
 		if fx.border {
 			e.stroke(gc, r, rad, e.px(1.5), fx.color)
 		}
+		e.drawMovingMark(gc, ref, p, r)
 	} else {
 		e.fillRound(gc, r, rad, t.ChipBackground)
 		e.stroke(gc, r, rad, e.px(1), t.Border)

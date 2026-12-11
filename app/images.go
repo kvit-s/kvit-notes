@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/kvit-s/kvit-notes/editor"
 	"github.com/kvit-s/kvit-notes/vault"
 	"github.com/kvit-s/kvit-ui/platform"
 	"github.com/richardwilkes/toolbox/v2/geom"
@@ -114,8 +115,11 @@ func scaledSize(w, h int) (nw, nh int, ok bool) {
 }
 
 // decodeImage decodes picture bytes and scales them down to maxImageWidth,
-// returning the drawable and its cached size.
-func decodeImage(data []byte, ext string) (unison.Drawable, int, error) {
+// returning the drawable and its cached size. A GIF of several frames is an
+// editor.MovingStill of its first frame, which plays while the pointer is on
+// it and reads the whole GIF through read then; with read nil, the bytes are
+// kept for it, and counted in its size.
+func decodeImage(data []byte, ext string, read func() ([]byte, error)) (unison.Drawable, int, error) {
 	if strings.EqualFold(ext, ".svg") {
 		svg, err := unison.NewSVGFromReader(bytes.NewReader(data))
 		if err != nil {
@@ -123,6 +127,17 @@ func decodeImage(data []byte, ext string) (unison.Drawable, int, error) {
 		}
 		w, h := svg.Size().Width, svg.Size().Height
 		return svgDrawable{svg}, int(w*h*4) + len(data), nil
+	}
+	if editor.IsMovingGIF(data) {
+		kept := 0
+		if read == nil {
+			read = func() ([]byte, error) { return data, nil }
+			kept = len(data)
+		}
+		if still, err := editor.NewMovingStill(data, maxImageWidth, read); err == nil {
+			sz := still.LogicalSize()
+			return still, int(sz.Width*sz.Height*4) + kept, nil
+		}
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -186,7 +201,7 @@ func (w *Window) imageLoader(note string) func(string) (unison.Drawable, error) 
 			if err != nil {
 				return nil, err
 			}
-			d, size, err := decodeImage(data, path.Ext(stored))
+			d, size, err := decodeImage(data, path.Ext(stored), nil)
 			if err != nil {
 				return nil, err
 			}
@@ -216,7 +231,7 @@ func (w *Window) imageLoader(note string) func(string) (unison.Drawable, error) 
 			if err != nil {
 				continue
 			}
-			d, size, err := decodeImage(data, filepath.Ext(c))
+			d, size, err := decodeImage(data, filepath.Ext(c), func() ([]byte, error) { return os.ReadFile(c) })
 			if err != nil {
 				continue
 			}

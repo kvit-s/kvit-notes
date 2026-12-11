@@ -165,28 +165,52 @@ func (e *Editor) drawLightbox(gc *unison.Canvas) {
 		return
 	}
 	t := e.tok()
-	cover := e.ContentRect(false)
+	cover := e.shownRect()
 	gc.DrawRect(cover, kvitui.Color(t.TextPrimary).Paint(gc, cover, paintstyle.Fill))
 	gc.SaveWithOpacity(0.72)
 	gc.DrawRect(cover, kvitui.Color(t.WindowBackground).Paint(gc, cover, paintstyle.Fill))
 	gc.Restore()
-	ref := ImageRef{Path: e.light.path, Alt: e.light.alt}
-	p := e.pictureFor(ref)
-	box := cover.Inset(geom.NewUniformInsets(e.px(24)))
-	if p.img != nil {
-		sz := p.img.LogicalSize()
-		w, h := box.Width, sz.Height*box.Width/sz.Width
-		if h > box.Height {
-			h, w = box.Height, sz.Width*box.Height/sz.Height
-		}
-		r := geom.NewRect(box.X+(box.Width-w)/2, box.Y+(box.Height-h)/2, w, h)
-		p.img.DrawInRect(gc, r, nil, nil)
+	ref, p, r, ok := e.lightboxPicture()
+	switch {
+	case ok:
+		// A moving picture plays here too while the pointer is on it.
+		e.pictureDrawn(ref, p).DrawInRect(gc, r, nil, nil)
+		e.drawMovingMark(gc, ref, p, r)
 		if e.light.alt != "" {
 			e.label(e.light.alt, e.chrome(kvitui.RoleSmall, 0, t.TextSecondary)).Draw(gc, r.X, r.Bottom()+e.px(8))
 		}
-	} else {
+	case p.img == nil:
+		box := cover.Inset(geom.NewUniformInsets(e.px(24)))
 		e.label(p.failed, e.chrome(kvitui.RoleBody, 0, t.TextPrimary)).Draw(gc, box.X, box.Y)
 	}
+}
+
+// lightboxPicture is the open full-size picture and where it is drawn:
+// scaled to fit the part of the editor in view less a margin, its shape
+// kept, in the middle. ok is false when none is open or it has nothing to
+// draw.
+func (e *Editor) lightboxPicture() (ref ImageRef, p picture, r geom.Rect, ok bool) {
+	if e.light == nil {
+		return ImageRef{}, picture{}, geom.Rect{}, false
+	}
+	ref = ImageRef{Path: e.light.path, Alt: e.light.alt}
+	p = e.pictureFor(ref)
+	if p.img == nil {
+		return ref, p, geom.Rect{}, false
+	}
+	sz := p.img.LogicalSize()
+	if sz.Width <= 0 || sz.Height <= 0 {
+		return ref, p, geom.Rect{}, false
+	}
+	box := e.shownRect().Inset(geom.NewUniformInsets(e.px(24)))
+	if box.Width <= 0 || box.Height <= 0 {
+		return ref, p, geom.Rect{}, false
+	}
+	w, h := box.Width, sz.Height*box.Width/sz.Width
+	if h > box.Height {
+		h, w = box.Height, sz.Width*box.Height/sz.Height
+	}
+	return ref, p, geom.NewRect(box.X+(box.Width-w)/2, box.Y+(box.Height-h)/2, w, h), true
 }
 
 // lightboxPress closes the lightbox on Escape or a press outside the
@@ -206,4 +230,22 @@ func clipRounded(gc *unison.Canvas, r geom.Rect, radius float32) int {
 	n := gc.Save()
 	gc.ClipPath(p, pathop.Intersect, true)
 	return n
+}
+
+// shownRect is the part of the editor in view: its content cut to each panel
+// it is in, which for an editor scrolled in a kvitui.Region is the part in
+// the region's view, and for a long note far less than the note. It is the
+// editor's whole content when none of it is in view.
+func (e *Editor) shownRect() geom.Rect {
+	r := e.ContentRect(false)
+	for p := e.Parent(); p != nil; p = p.Parent() {
+		c := p.ContentRect(false)
+		from := e.PointFromRoot(p.PointToRoot(c.Point))
+		to := e.PointFromRoot(p.PointToRoot(c.BottomRight()))
+		r = r.Intersect(geom.NewRect(from.X, from.Y, to.X-from.X, to.Y-from.Y))
+	}
+	if r.Empty() {
+		return e.ContentRect(false)
+	}
+	return r
 }

@@ -13,6 +13,7 @@ package editor
 import (
 	"github.com/kvit-s/kvit-notes/query"
 	"math"
+	"sync/atomic"
 	"time"
 
 	kvitui "github.com/kvit-s/kvit-ui"
@@ -142,7 +143,17 @@ type Editor struct {
 	hideTableField func()
 	picker         *tablePicker
 	pictures       map[string]picture
-	grids          map[int64]cachedGrid
+	// play is the moving picture playing, or being decoded to play, nil for
+	// none; playAsks counts the times one was asked to play or stop, so one
+	// decoded for an earlier ask is dropped, and is read off the interface's
+	// thread by a decode waiting its turn (movingplay.go). pointerRoot is
+	// where the pointer last moved over the editor, in the window, and
+	// gifMark the "GIF" chip drawn on a moving picture while it is still.
+	play        *moving
+	playAsks    atomic.Int64
+	pointerRoot geom.Point
+	gifMark     *kvitui.Chip
+	grids       map[int64]cachedGrid
 	// codeScroll is each code block's horizontal scroll offset by block id:
 	// long lines do not wrap, so the text scrolls under its panel past the
 	// viewport. codeDrag is a press on a code scrollbar, until let go.
@@ -263,6 +274,7 @@ func (e *Editor) SetDoc(doc *Doc) {
 	clear(e.tableHold)
 	e.closeTablePicker()
 	e.Doc = doc
+	e.StillPicture()
 	clear(e.layouts)
 	clear(e.pictures)
 	clear(e.grids)
