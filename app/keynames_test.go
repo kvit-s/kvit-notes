@@ -14,8 +14,7 @@ import (
 // goes through editor.KeyNames, so a Mac shows Cmd and Option, the keys it
 // has. Exempt are the keyboard shortcuts list (shortcuts.go), which
 // keysForPlatform writes the same way when it is shown, and the bare
-// "Ctrl+" and "Alt+" pieces KeyNames and the toolbar's Alt menus are made
-// of.
+// "Ctrl+" and "Alt+" pieces KeyNames is made of.
 func TestKeyLabelsGoThroughKeyNames(t *testing.T) {
 	read := 0
 	for _, dir := range []string{".", "../editor"} {

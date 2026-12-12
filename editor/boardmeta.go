@@ -904,7 +904,9 @@ func (e *Editor) OpenCardDetails(i, col, index int) {
 	}
 	del := kvitui.NewButton(e.ui, "Delete card")
 	del.Danger = true
-	del.Explanation = KeyNames("Remove this card (Ctrl+Z undoes it)")
+	// Undo's key written in the form's way: Ctrl+Z on the Windows form,
+	// ⌘Z on the macOS form.
+	del.Explanation = "Remove this card (" + e.ui.ShortcutText(kvitui.StdKeys(kvitui.StdUndo, e.ui.Form())[0]) + " undoes it)"
 	del.OnClick = func() {
 		settled = true
 		if blk := e.Doc.Block(id); blk != nil {

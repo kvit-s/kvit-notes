@@ -39,9 +39,12 @@ func (p *pdfPages) DrawPage(gc *unison.Canvas, n int) error {
 	return nil
 }
 
-// writePDF writes blocks to a PDF file at path.
+// writePDF writes blocks to a PDF file at path. The pages' interface is
+// detached, so making it and giving it the window's type leave the
+// windows' theme in unison alone, and it draws with the window's fonts
+// rather than reading the PC's again.
 func (w *Window) writePDF(blocks []editor.Block, title, path string) error {
-	ui, err := kvitui.New(kvitui.Options{IgnoreDesktop: true})
+	ui, err := kvitui.New(kvitui.Options{IgnoreDesktop: true, Detached: true, Fonts: w.ui.Fonts})
 	if err != nil {
 		return err
 	}

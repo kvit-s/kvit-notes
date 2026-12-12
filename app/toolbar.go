@@ -6,8 +6,6 @@ package app
 // Insert.
 
 import (
-	"runtime"
-
 	"github.com/kvit-s/kvit-notes/editor"
 	kvitui "github.com/kvit-s/kvit-ui"
 	"github.com/richardwilkes/toolbox/v2/geom"
@@ -72,11 +70,10 @@ func NewToolbar(ui *kvitui.UI, ed *editor.Editor, hooks ToolbarHooks) *Toolbar {
 	menuButton := func(label string, key unison.KeyCode, items func() []kvitui.MenuItem) {
 		b := kvitui.NewButton(ui, label)
 		b.Form = kvitui.ButtonFlat
-		if runtime.GOOS != "darwin" {
-			// Alt and the letter open it, except on macOS, where Option and
-			// a letter type a character (Window.keyDown).
-			b.Explanation = "Alt+" + string(rune(key))
-		}
+		// Alt and the letter open it, except on macOS, where Option and a
+		// letter type a character (Window.keyDown). The tooltip does not
+		// name the key: the Windows form underlines its letter while Alt is
+		// held, and the macOS form has File and View in the menu bar.
 		b.OnClick = func() { ui.ShowMenu(b, label, items()) }
 		t.menus[key] = b
 		view = append(view, b)

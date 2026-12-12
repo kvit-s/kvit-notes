@@ -19,12 +19,14 @@ import (
 	"github.com/kvit-s/kvit-notes/editor"
 	"github.com/kvit-s/kvit-notes/export"
 	kvitui "github.com/kvit-s/kvit-ui"
+	"github.com/kvit-s/kvit-ui/tokens"
 	"github.com/richardwilkes/toolbox/v2/geom"
 	"github.com/richardwilkes/toolbox/v2/uti"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/drag"
 	"github.com/richardwilkes/unison/enums/mod"
 	"github.com/richardwilkes/unison/enums/paintstyle"
+	"github.com/richardwilkes/unison/enums/thememode"
 )
 
 // File, New from template makes a note named after the template, with its
@@ -1004,6 +1006,53 @@ func TestPDFExportKeepsLoadedPreviews(t *testing.T) {
 	}
 	if !bytes.Contains(data, []byte("/Subtype /Image")) {
 		t.Error("the preview's picture is not in the PDF")
+	}
+}
+
+// Exporting a PDF from a window in the dark theme leaves the window in it.
+// The pages are drawn in the light theme by an interface of their own,
+// which must not write unison's colours, menu themes or light or dark mode,
+// since every window draws with those.
+func TestPDFExportLeavesTheWindowsTheme(t *testing.T) {
+	s := openVault(t, notes{"Report.md": "# Report\n\nRevenue rose **12%** this quarter.\n"})
+	type shared struct {
+		surface unison.ThemeColor
+		item    unison.MenuItemTheme
+		menu    unison.MenuTheme
+		mode    thememode.Enum
+	}
+	read := func() shared {
+		return shared{*unison.ThemeSurface, unison.DefaultMenuItemTheme, unison.DefaultMenuTheme, unison.CurrentThemeMode()}
+	}
+	var before, after shared
+	s.do(func() { s.w.ui.Theme.SetThemeID(tokens.Dark) })
+	s.do(func() { before = read() })
+	if before.mode != thememode.Dark {
+		t.Fatalf("the window's interface in the dark theme should put unison in dark mode, it is %v", before.mode)
+	}
+	target := filepath.Join(t.TempDir(), "Report.pdf")
+	var err error
+	s.do(func() {
+		err = s.w.writePDF(s.w.Editor.Doc.Blocks, "Report", target)
+		after = read()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(target); !bytes.HasPrefix(data, []byte("%PDF")) {
+		t.Fatalf("not a PDF: %d bytes", len(data))
+	}
+	if after.mode != before.mode {
+		t.Errorf("the export left unison in %v mode, the window is in %v", after.mode, before.mode)
+	}
+	if after.surface != before.surface {
+		t.Errorf("the export changed unison's surface colour from %+v to %+v", before.surface, after.surface)
+	}
+	if after.item != before.item {
+		t.Error("the export changed unison's menu line theme")
+	}
+	if after.menu != before.menu {
+		t.Error("the export changed unison's menu theme")
 	}
 }
 
