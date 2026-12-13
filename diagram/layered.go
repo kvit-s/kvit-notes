@@ -32,12 +32,15 @@ type LayeredLayout struct {
 	// Centers holds one centre per node, in input order.
 	Centers []Point
 	// EdgeBends holds, per input edge in input order, the points an edge
-	// spanning more than one rank passes through: one per rank between its
+	// spanning more than one rank passes through: two per rank between its
 	// ends, from U towards V, and none for an edge between neighbouring
-	// ranks. Each is a placeholder node of no thickness that takes part in
-	// ordering and takes its own slot in its rank, so an edge routed through
-	// them passes between the boxes of that rank rather than over them, and
-	// its label has somewhere clear to sit.
+	// ranks. In each such rank the edge has a placeholder node of no
+	// thickness, which takes part in ordering and takes its own slot in the
+	// rank, and the two points are where the line enters that slot and where
+	// it leaves it, on the near and far sides of the rank along the flow. A
+	// line through them runs beside the rank's boxes for the rank's whole
+	// depth, so it passes between them rather than over them, and its label
+	// has somewhere clear to sit.
 	EdgeBends [][]Point
 }
 
@@ -56,8 +59,9 @@ func horizontal(d mermaid.Direction) bool { return d == mermaid.LR || d == merma
 // PlaceLayered places boxes of the given sizes in ranks along direction:
 // it breaks cycles by dropping the edges a depth-first search finds going
 // back, ranks by longest path, reserves a placeholder in every rank an edge
-// passes over, orders each rank by the barycentre of its neighbours in four
-// sweeps, and centres each rank against the widest. rankGap is the room
+// passes over, orders each rank to cross as few edges as it can (sweeps by
+// the mean place of each node's neighbours, then swaps of neighbours), and
+// centres each rank against the widest. rankGap is the room
 // between ranks and nodeGap between neighbours in a rank.
 func PlaceLayered(sizesIn []Size, edges []LayeredEdge, direction mermaid.Direction, rankGap, nodeGap float64) LayeredLayout {
 	n := len(sizesIn)
@@ -172,22 +176,30 @@ func PlaceLayered(sizesIn []Size, edges []LayeredEdge, direction mermaid.Directi
 	m := len(size)
 	center := make([]Point, m)
 
-	// ---- order within ranks (barycentre crossing reduction) ----
+	// ---- order within ranks (crossing reduction) ----
 	layers := make([][]int, maxRank+1)
 	for i := range m {
 		layers[rank[i]] = append(layers[rank[i]], i)
 	}
-	undirected := make([][]int, m)
+	// Each node's neighbours in the rank above it and in the rank below. A
+	// split edge joins its ends through its placeholders rather than end to
+	// end, so each rank it crosses sees it.
+	above := make([][]int, m)
+	below := make([][]int, m)
 	link := func(a, b int) {
-		undirected[a] = append(undirected[a], b)
-		undirected[b] = append(undirected[b], a)
+		switch rank[b] - rank[a] {
+		case 1:
+			below[a] = append(below[a], b)
+			above[b] = append(above[b], a)
+		case -1:
+			above[a] = append(above[a], b)
+			below[b] = append(below[b], a)
+		}
 	}
 	for ei, e := range edges {
 		if !usable(e) {
 			continue
 		}
-		// A split edge is adjacent through its placeholders rather than end
-		// to end, so each rank it crosses sees it.
 		lane := edgeSlots[ei]
 		if len(lane) == 0 {
 			link(e.U, e.V)
@@ -199,41 +211,146 @@ func PlaceLayered(sizesIn []Size, edges []LayeredEdge, direction mermaid.Directi
 		}
 		link(lane[len(lane)-1], e.V)
 	}
-	posInLayer := make([]int, m)
-	refreshPos := func() {
-		for _, layer := range layers {
-			for k, node := range layer {
-				posInLayer[node] = k
+	pos := make([]int, m)
+	refresh := func(l int) {
+		for k, node := range layers[l] {
+			pos[node] = k
+		}
+	}
+	for l := range layers {
+		refresh(l)
+	}
+
+	// crossings counts the pairs of edges that cross between each rank and
+	// the next: listed by where they leave the upper rank, two edges cross
+	// when they reach the lower rank in the other order.
+	crossings := func() int {
+		total := 0
+		var ends [][2]int
+		var lower []int
+		for l := 0; l < maxRank; l++ {
+			ends = ends[:0]
+			for _, u := range layers[l] {
+				for _, v := range below[u] {
+					ends = append(ends, [2]int{pos[u], pos[v]})
+				}
+			}
+			slices.SortFunc(ends, func(a, b [2]int) int {
+				if a[0] != b[0] {
+					return a[0] - b[0]
+				}
+				return a[1] - b[1]
+			})
+			lower = lower[:0]
+			for _, e := range ends {
+				lower = append(lower, e[1])
+			}
+			total += inversions(lower)
+		}
+		return total
+	}
+
+	// sortBy orders rank l by the mean place of each node's neighbours in
+	// ref, the rank above or the one below. A node with no neighbour there
+	// keeps its slot, and a tie keeps the order the rank already has.
+	key := make([]float64, m)
+	sortBy := func(l int, ref [][]int) {
+		layer := layers[l]
+		var movable []int
+		for _, node := range layer {
+			if nb := ref[node]; len(nb) > 0 {
+				var sum float64
+				for _, o := range nb {
+					sum += float64(pos[o])
+				}
+				key[node] = sum / float64(len(nb))
+				movable = append(movable, node)
+			}
+		}
+		slices.SortStableFunc(movable, func(a, b int) int {
+			if !fuzzyCompare(key[a], key[b]) {
+				if key[a] < key[b] {
+					return -1
+				}
+				return 1
+			}
+			return pos[a] - pos[b]
+		})
+		j := 0
+		for k, node := range layer {
+			if len(ref[node]) > 0 {
+				layer[k] = movable[j]
+				j++
+			}
+		}
+		refresh(l)
+	}
+
+	// transpose swaps two neighbours in a rank wherever the swap leaves
+	// fewer crossings among their own edges, above and below, until no swap
+	// helps or eight rounds have passed.
+	pairCrossings := func(v, w int) int {
+		c := 0
+		for _, nb := range [2][][]int{above, below} {
+			for _, a := range nb[v] {
+				for _, b := range nb[w] {
+					if pos[a] > pos[b] {
+						c++
+					}
+				}
+			}
+		}
+		return c
+	}
+	transpose := func() {
+		for range 8 {
+			swapped := false
+			for _, layer := range layers {
+				for k := 0; k+1 < len(layer); k++ {
+					v, w := layer[k], layer[k+1]
+					if pairCrossings(v, w) > pairCrossings(w, v) {
+						layer[k], layer[k+1] = w, v
+						pos[v], pos[w] = k+1, k
+						swapped = true
+					}
+				}
+			}
+			if !swapped {
+				return
 			}
 		}
 	}
-	refreshPos()
-	barycenter := func(node int) float64 {
-		nb := undirected[node]
-		if len(nb) == 0 {
-			return float64(posInLayer[node])
+
+	// Sweep down the ranks and back up in turn, each rank following the one
+	// just placed, swap neighbours after each sweep, and keep the order with
+	// the fewest crossings. It stops at none, or after four sweeps that do
+	// not improve on the best.
+	clone := func(ls [][]int) [][]int {
+		c := make([][]int, len(ls))
+		for l := range ls {
+			c[l] = slices.Clone(ls[l])
 		}
-		var sum float64
-		for _, other := range nb {
-			sum += float64(posInLayer[other])
-		}
-		return sum / float64(len(nb))
+		return c
 	}
-	for range 4 {
-		for l := 0; l <= maxRank; l++ {
-			slices.SortStableFunc(layers[l], func(a, b int) int {
-				ba, bb := barycenter(a), barycenter(b)
-				if !fuzzyCompare(ba, bb) {
-					if ba < bb {
-						return -1
-					}
-					return 1
-				}
-				return a - b // node order breaks a tie
-			})
+	best, bestCount := clone(layers), crossings()
+	for pass, stale := 0, 0; pass < 24 && bestCount > 0 && stale < 4; pass++ {
+		if pass%2 == 0 {
+			for l := 1; l <= maxRank; l++ {
+				sortBy(l, above)
+			}
+		} else {
+			for l := maxRank - 1; l >= 0; l-- {
+				sortBy(l, below)
+			}
 		}
-		refreshPos()
+		transpose()
+		if c := crossings(); c < bestCount {
+			best, bestCount, stale = clone(layers), c, 0
+		} else {
+			stale++
+		}
 	}
+	layers = best
 
 	// ---- coordinate assignment ----
 	across := horizontal(direction)
@@ -296,31 +413,39 @@ func PlaceLayered(sizesIn []Size, edges []LayeredEdge, direction mermaid.Directi
 		layerCrossTotal[l] = c
 		maxCross = max(maxCross, c)
 	}
+	// place is the point at a place across the flow and along it.
+	place := func(cross, main float64) Point {
+		switch direction {
+		case mermaid.BT:
+			return Point{cross, totalMain - main}
+		case mermaid.LR:
+			return Point{main, cross}
+		case mermaid.RL:
+			return Point{totalMain - main, cross}
+		}
+		return Point{cross, main}
+	}
+	crossCenter := make([]float64, m)
 	for l := 0; l <= maxRank; l++ {
 		cross := (maxCross - layerCrossTotal[l]) / 2
 		for _, i := range layers[l] {
-			crossCenter := cross + crossSize(i)/2
-			mainCenter := layerMainStart[l] + layerMainExtent[l]/2
-			var p Point
-			switch direction {
-			case mermaid.TB:
-				p = Point{crossCenter, mainCenter}
-			case mermaid.BT:
-				p = Point{crossCenter, totalMain - mainCenter}
-			case mermaid.LR:
-				p = Point{mainCenter, crossCenter}
-			case mermaid.RL:
-				p = Point{totalMain - mainCenter, crossCenter}
-			}
-			center[i] = p
+			crossCenter[i] = cross + crossSize(i)/2
+			center[i] = place(crossCenter[i], layerMainStart[l]+layerMainExtent[l]/2)
 			cross += crossSize(i) + nodeGap
 		}
 	}
 
 	copy(out.Centers, center[:n])
-	for ei := range edges {
+	for ei, e := range edges {
+		forward := len(edgeSlots[ei]) > 0 && rank[e.U] < rank[e.V]
 		for _, slot := range edgeSlots[ei] {
-			out.EdgeBends[ei] = append(out.EdgeBends[ei], center[slot])
+			l := rank[slot]
+			near, far := layerMainStart[l], layerMainStart[l]+layerMainExtent[l]
+			if !forward {
+				near, far = far, near
+			}
+			out.EdgeBends[ei] = append(out.EdgeBends[ei],
+				place(crossCenter[slot], near), place(crossCenter[slot], far))
 		}
 	}
 	return out
@@ -330,6 +455,27 @@ func PlaceLayered(sizesIn []Size, edges []LayeredEdge, direction mermaid.Directi
 // its own edges.
 func LayeredCenters(sizes []Size, edges []LayeredEdge, direction mermaid.Direction, rankGap, nodeGap float64) []Point {
 	return PlaceLayered(sizes, edges, direction, rankGap, nodeGap).Centers
+}
+
+// inversions counts the pairs i < j with s[i] > s[j], sorting s on the way.
+func inversions(s []int) int {
+	if len(s) < 2 {
+		return 0
+	}
+	left, right := slices.Clone(s[:len(s)/2]), slices.Clone(s[len(s)/2:])
+	n := inversions(left) + inversions(right)
+	i, j := 0, 0
+	for k := range s {
+		if j >= len(right) || (i < len(left) && left[i] <= right[j]) {
+			s[k] = left[i]
+			i++
+		} else {
+			s[k] = right[j]
+			j++
+			n += len(left) - i
+		}
+	}
+	return n
 }
 
 func abs(x int) int {
@@ -499,19 +645,96 @@ func borderPoint(r Rect, toward Point) Point {
 	return c.Add(d.Mul(min(tx, ty)))
 }
 
-// laneRoute is the route through an edge's placeholders from a to b: a
-// quadratic curve around each, meeting the next halfway, so the corners are
-// rounded rather than sharp.
+// exitPoint is where a ray from inside shape s, starting at from and
+// running along dir, leaves the shape as it is drawn (ShapeOutline): the
+// furthest place along the ray where it crosses the outline, so a line
+// starting there meets a diamond's slanted side, a circle's curve or a
+// hexagon's point rather than the rectangle around it. ok is false when the
+// ray meets no outline, as for a shape drawn without one.
+func exitPoint(s Shape, from, dir Point) (Point, bool) {
+	l := dir.Len()
+	if l < 1e-9 {
+		return from, false
+	}
+	d := dir.Div(l)
+	best, found := 0.0, false
+	for _, poly := range ShapeOutline(s).Flatten(0.25) {
+		for i := range poly {
+			a, b := poly[i], poly[(i+1)%len(poly)]
+			// from + t*d = a + u*(b-a), solved for t >= 0 and u in [0, 1].
+			e := b.Sub(a)
+			den := d.X*e.Y - d.Y*e.X
+			if math.Abs(den) < 1e-12 {
+				continue
+			}
+			w := a.Sub(from)
+			t := (w.X*e.Y - w.Y*e.X) / den
+			u := (w.X*d.Y - w.Y*d.X) / den
+			if t >= 0 && u >= -1e-9 && u <= 1+1e-9 && (!found || t > best) {
+				best, found = t, true
+			}
+		}
+	}
+	return from.Add(d.Mul(best)), found
+}
+
+// shapeBorder is where the line from the centre of s towards toward leaves
+// the shape as it is drawn, and borderPoint's place on its rectangle when
+// the line meets no outline.
+func shapeBorder(s Shape, toward Point) Point {
+	c := s.Rect.Center()
+	if p, ok := exitPoint(s, c, toward.Sub(c)); ok {
+		return p
+	}
+	return borderPoint(s.Rect, toward)
+}
+
+// sidePoint is where a line leaving s along dir, from the point of its
+// rectangle's side at at, meets the shape as it is drawn: at moved back
+// inside to the centre line and out again to the outline. It keeps at when
+// the shape has no outline there.
+func sidePoint(s Shape, at, dir Point) Point {
+	c := s.Rect.Center()
+	from := at
+	if math.Abs(dir.X) > math.Abs(dir.Y) {
+		from.X = c.X
+	} else {
+		from.Y = c.Y
+	}
+	if p, ok := exitPoint(s, from, dir); ok {
+		return p
+	}
+	return at
+}
+
+// laneCorner is the radius of a bend in a route through an edge's lane. The
+// line strays no further than this from the lane at a bend, which is less
+// than the gap between a lane and the box beside it in every family (30
+// pixels in a flowchart, the narrowest).
+const laneCorner = 10.0
+
+// laneRoute is the route from a to b through the points of an edge's lane
+// (LayeredLayout.EdgeBends): straight lines from point to point, so the line
+// keeps to its lane beside the boxes of each rank it crosses, with each bend
+// rounded by a quadratic curve within laneCorner of its point.
 func laneRoute(a, b Point, way []Point) Outline {
+	pts := make([]Point, 0, len(way)+2)
+	pts = append(append(append(pts, a), way...), b)
 	var o Outline
 	o.MoveTo(a)
-	for k, w := range way {
-		next := b
-		if k+1 < len(way) {
-			next = w.Add(way[k+1]).Div(2)
+	for k := 1; k+1 < len(pts); k++ {
+		w := pts[k]
+		in, out := w.Sub(pts[k-1]), pts[k+1].Sub(w)
+		li, lo := in.Len(), out.Len()
+		r := min(laneCorner, li/2, lo/2)
+		if r < 0.01 {
+			o.LineTo(w)
+			continue
 		}
-		o.QuadTo(w, next)
+		o.LineTo(w.Sub(in.Mul(r / li)))
+		o.QuadTo(w, w.Add(out.Mul(r/lo)))
 	}
+	o.LineTo(b)
 	return o
 }
 

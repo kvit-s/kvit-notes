@@ -162,7 +162,7 @@ func Open(ui *kvitui.UI, v *vault.Vault) (*Window, error) {
 	}
 	w := &Window{ui: ui, Win: win, Vault: v, prefs: newPrefs(ui)}
 	w.egress = newEgress(w.prefs)
-	w.updates = newUpdateChecker(w.prefs, appBaseVersion)
+	w.updates = newUpdateChecker(w.prefs, Version)
 
 	w.search = kvitui.NewSearchField(ui)
 	w.search.Placeholder = "Search all notes"

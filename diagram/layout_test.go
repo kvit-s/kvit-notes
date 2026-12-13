@@ -210,6 +210,206 @@ func TestRankSkippingEdgeClearsTheNodeBetween(t *testing.T) {
 	}
 }
 
+// runsInto reports whether the line an outline draws enters r: a point of
+// it inside r, or a stretch of it across r. Unlike Outline.Intersects, it
+// follows the line alone, without the closing line back to the start that
+// an open path does not draw.
+func runsInto(o Outline, r Rect) bool {
+	for _, poly := range o.Flatten(0.25) {
+		for i, pt := range poly {
+			if r.Contains(pt) {
+				return true
+			}
+			if i > 0 && lineCrossesRect(poly[i-1], pt, r) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// An edge that skips a rank keeps to its own lane beside the box standing
+// in that rank, whichever way the chart flows. Here B -> S passes the rank
+// of C, which stands right under B, so a line drawn straight or curved from
+// B to S would cross it.
+func TestRankSkippingEdgeKeepsToItsLaneInEveryDirection(t *testing.T) {
+	for _, dir := range []string{"TD", "BT", "LR", "RL"} {
+		src := "flowchart " + dir + "\n" +
+			"A[Morning check] --> B{Rain in the last day?}\n" +
+			"B -->|No| C{Soil dry at 5 cm?}\n" +
+			"B -->|Yes| S[Skip watering]\n" +
+			"C -->|Yes| W[Water the beds]\n" +
+			"C -->|No| S\n" +
+			"W --> L[Log the amount]\n" +
+			"S --> L"
+		ast := parseFlow(src)
+		s := layoutAny(src)
+		c := shapeRect(s, "C")
+		if c.IsNull() {
+			t.Fatalf("%s: no node C", dir)
+		}
+		for _, p := range s.Paths {
+			// An edge joined to C reaches into its rectangle, to the
+			// diamond's sides; only the edges passing it must stay out.
+			if e := ast.Edges[p.EdgeIndex]; e.From == "C" || e.To == "C" {
+				continue
+			}
+			if runsInto(p.Outline, c.Adjusted(2, 2, -2, -2)) {
+				t.Errorf("%s: edge %d runs through node C", dir, p.EdgeIndex)
+			}
+		}
+	}
+}
+
+// segmentsCross reports whether segments pq and rs cross at a point inside
+// both.
+func segmentsCross(p, q, r, s Point) bool {
+	side := func(a, b, c Point) float64 { return (b.X-a.X)*(c.Y-a.Y) - (b.Y-a.Y)*(c.X-a.X) }
+	return side(r, s, p)*side(r, s, q) < 0 && side(p, q, r)*side(p, q, s) < 0
+}
+
+// linesCross reports whether the lines two outlines draw cross each other.
+func linesCross(a, b Outline) bool {
+	for _, pa := range a.Flatten(0.25) {
+		for _, pb := range b.Flatten(0.25) {
+			for i := 1; i < len(pa); i++ {
+				for j := 1; j < len(pb); j++ {
+					if segmentsCross(pa[i-1], pa[i], pb[j-1], pb[j]) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+// The boxes of each rank are ordered so that edges cross as little as they
+// can. This chart can be drawn with no crossing at all, so no two edges
+// between different nodes cross, whichever way it flows.
+func TestEdgesDoNotCrossWhereTheyNeedNot(t *testing.T) {
+	const src = "A[Morning check] --> B{Rain in the last day?}\n" +
+		"B -->|No| C{Soil dry at 5 cm?}\n" +
+		"B -->|Yes| S[Skip watering]\n" +
+		"C -->|Yes| W[Water the beds]\n" +
+		"C -->|No| S\n" +
+		"W --> L[Log the amount]\n" +
+		"S --> L"
+	for _, dir := range []string{"TD", "BT", "LR", "RL"} {
+		ast := parseFlow("flowchart " + dir + "\n" + src)
+		s := layoutAny("flowchart " + dir + "\n" + src)
+		paths := map[int]Path{}
+		for _, p := range s.Paths {
+			if p.EdgeIndex >= 0 {
+				paths[p.EdgeIndex] = p
+			}
+		}
+		if len(paths) != len(ast.Edges) {
+			t.Fatalf("%s: %d edge paths for %d edges", dir, len(paths), len(ast.Edges))
+		}
+		for i, ei := range ast.Edges {
+			for j := i + 1; j < len(ast.Edges); j++ {
+				ej := ast.Edges[j]
+				if ei.From == ej.From || ei.From == ej.To || ei.To == ej.From || ei.To == ej.To {
+					continue
+				}
+				if linesCross(paths[i].Outline, paths[j].Outline) {
+					t.Errorf("%s: %s->%s crosses %s->%s", dir, ei.From, ei.To, ej.From, ej.To)
+				}
+			}
+		}
+	}
+}
+
+// inversions counts the pairs out of order, which is how crossings between
+// two ranks are counted.
+func TestInversions(t *testing.T) {
+	for _, c := range []struct {
+		s    []int
+		want int
+	}{
+		{nil, 0}, {[]int{1}, 0}, {[]int{0, 1, 2}, 0}, {[]int{2, 1, 0}, 3},
+		{[]int{1, 1, 0}, 2}, {[]int{0, 2, 1, 3, 1}, 3},
+	} {
+		if got := inversions(slices.Clone(c.s)); got != c.want {
+			t.Errorf("inversions(%v) = %d, want %d", c.s, got, c.want)
+		}
+	}
+}
+
+// onOutline reports whether p lies on the outline shape s is drawn with,
+// within tolerance.
+func onOutline(s Shape, p Point, tolerance float64) bool {
+	return ShapeOutline(s).DistanceTo(p) <= tolerance
+}
+
+// Lines start and end on the outline a node is drawn with: on a diamond's
+// slanted side, a circle's curve or a hexagon's point, not on the rectangle
+// around it, so no gap opens between a line and its node.
+func TestEdgesMeetTheShapeTheyJoin(t *testing.T) {
+	const src = "A((Start)) --> B{Rain in the last day?}\n" +
+		"B -->|No| C{{Soil dry at 5 cm?}}\n" +
+		"B -->|Yes| S([Skip watering])\n" +
+		"C -->|Yes| W[Water the beds]\n" +
+		"C -->|No| S\n" +
+		"W --> L((Log))\n" +
+		"S --> L"
+	for _, dir := range []string{"TD", "LR"} {
+		ast := parseFlow("flowchart " + dir + "\n" + src)
+		s := layoutAny("flowchart " + dir + "\n" + src)
+		shapes := map[string]Shape{}
+		for _, sh := range s.Shapes {
+			shapes[sh.NodeID] = sh
+		}
+		for _, p := range s.Paths {
+			if p.EdgeIndex < 0 {
+				continue
+			}
+			e := ast.Edges[p.EdgeIndex]
+			if !onOutline(shapes[e.From], p.StartPoint, 1) {
+				t.Errorf("%s: %s->%s starts at %v, off %s's outline", dir, e.From, e.To, p.StartPoint, e.From)
+			}
+			if !onOutline(shapes[e.To], p.EndPoint, 1) {
+				t.Errorf("%s: %s->%s ends at %v, off %s's outline", dir, e.From, e.To, p.EndPoint, e.To)
+			}
+		}
+	}
+
+	// A state diagram's start and end are circles and a choice a diamond.
+	st := parse("stateDiagram-v2\n" +
+		"state check <<choice>>\n" +
+		"[*] --> Idle\n" +
+		"Idle --> check\n" +
+		"check --> Busy: work\n" +
+		"check --> [*]: none\n" +
+		"Busy --> Idle\n").State
+	s := LayoutState(&st, testOpts())
+	shapes := map[int]Shape{}
+	for _, sh := range s.Shapes {
+		if sh.NodeID == "" {
+			continue
+		}
+		if i := st.IndexOfState(sh.NodeID); i >= 0 {
+			if _, ok := shapes[i]; !ok {
+				shapes[i] = sh // the outer circle of an end state comes first
+			}
+		}
+	}
+	for _, p := range s.Paths {
+		if p.EdgeIndex < 0 {
+			continue
+		}
+		tr := st.Transitions[p.EdgeIndex]
+		from, to := shapes[st.IndexOfState(tr.From)], shapes[st.IndexOfState(tr.To)]
+		if from.Kind != KindRoundRect && !onOutline(from, p.StartPoint, 1) {
+			t.Errorf("state: %s->%s starts at %v, off the outline", tr.From, tr.To, p.StartPoint)
+		}
+		if to.Kind != KindRoundRect && !onOutline(to, p.EndPoint, 1) {
+			t.Errorf("state: %s->%s ends at %v, off the outline", tr.From, tr.To, p.EndPoint)
+		}
+	}
+}
+
 // Every edge label sits in open space, in one diagram of each family.
 func TestChecklistDiagramsKeepLabelsOffBoxes(t *testing.T) {
 	cases := []struct{ name, src string }{

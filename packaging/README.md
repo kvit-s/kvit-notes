@@ -247,10 +247,14 @@ be built stops it.
 
 ## Releasing
 
-1. Set `baseVersion` in `cmd/kvit-notes/version.go`, and add the release to
+`docs/release-rollback.md` says when a release candidate may become a
+release, and how a bad release is withdrawn and replaced.
+
+1. Set `baseVersion` in `cmd/kvit-notes/version.go`, add the release to
    `flatpak/org.kvit.Notes.metainfo.xml` (the Linux packages add an entry
    for their version when the file has none, but the Flatpak uses the file as
-   it is). Commit and push `main`.
+   it is), and give the version's heading in `CHANGELOG.md` its date. Commit
+   and push `main`.
 2. On GitHub, Actions, Release, "Run workflow" on `main` with the version
    (such as `2.0.0-rc1`). Its downloads are attached to the run; nothing is
    released.

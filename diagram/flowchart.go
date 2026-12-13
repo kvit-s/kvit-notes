@@ -274,6 +274,7 @@ func LayoutFlowchart(ast *mermaid.FlowchartAst, opts LayoutOptions) Scene {
 
 	// ---- node shapes and labels ----
 	rects := make([]Rect, n)
+	shapes := make([]Shape, n) // as drawn, for where edges meet them
 	for i := range ast.Nodes {
 		node := &ast.Nodes[i]
 		r := rectAround(center[i], size[i])
@@ -290,6 +291,7 @@ func LayoutFlowchart(ast *mermaid.FlowchartAst, opts LayoutOptions) Scene {
 			}
 		}
 		st.apply(&sh)
+		shapes[i] = sh
 		scene.Shapes = append(scene.Shapes, sh)
 
 		tx := newText(strings.Join(lines[i], "\n"), r)
@@ -344,8 +346,8 @@ func LayoutFlowchart(ast *mermaid.FlowchartAst, opts LayoutOptions) Scene {
 		case u == v:
 			// A loop off the right side of the node.
 			r := rects[u]
-			a := Point{r.Right(), r.Center().Y - r.H*0.2}
-			b := Point{r.Right(), r.Center().Y + r.H*0.2}
+			a := sidePoint(shapes[u], Point{r.Right(), r.Center().Y - r.H*0.2}, Point{1, 0})
+			b := sidePoint(shapes[u], Point{r.Right(), r.Center().Y + r.H*0.2}, Point{1, 0})
 			p.Outline = selfLoop(a, b, max(24, r.W*0.4))
 			p.StartPoint, p.EndPoint = a, b
 			p.StartDir, p.EndDir = Point{-1, 0}, Point{-1, 0}
@@ -380,6 +382,7 @@ func LayoutFlowchart(ast *mermaid.FlowchartAst, opts LayoutOptions) Scene {
 					a.Y, b.Y = rects[u].Bottom(), rects[v].Top()
 				}
 			}
+			a, b = sidePoint(shapes[u], a, flow), sidePoint(shapes[v], b, flow.Neg())
 			dist := max(24, b.Sub(a).Len())
 			c1 := a.Add(flow.Mul(dist * 0.4)).Add(perp.Mul(bow))
 			c2 := b.Sub(flow.Mul(dist * 0.4)).Add(perp.Mul(bow))
@@ -391,15 +394,15 @@ func LayoutFlowchart(ast *mermaid.FlowchartAst, opts LayoutOptions) Scene {
 			// An edge crossing other ranks follows its own lane through each
 			// of them, so it passes between their boxes rather than over.
 			way := bends[ei]
-			a := borderPoint(rects[u], way[0])
-			b := borderPoint(rects[v], way[len(way)-1])
+			a := shapeBorder(shapes[u], way[0])
+			b := shapeBorder(shapes[v], way[len(way)-1])
 			p.Outline = laneRoute(a, b, way)
 			p.StartPoint, p.EndPoint = a, b
 			p.StartDir = unit(a.Sub(way[0]))
 			p.EndDir = unit(b.Sub(way[len(way)-1]))
 		default:
-			a := borderPoint(rects[u], center[v])
-			b := borderPoint(rects[v], center[u])
+			a := shapeBorder(shapes[u], center[v])
+			b := shapeBorder(shapes[v], center[u])
 			p.Outline = straight(a, b)
 			p.StartPoint, p.EndPoint = a, b
 			dir := unit(b.Sub(a))

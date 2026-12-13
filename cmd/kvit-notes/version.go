@@ -16,7 +16,8 @@ const baseVersion = "2.0.0"
 // It is empty in every other build (./build.sh, go build, the tests).
 var version string
 
-// appVersion is the version the program reports: the release version it was
+// appVersion is the version the program reports, with --version and to the
+// update check (app.Version, set in main): the release version it was
 // packaged as, or for any other build the base version marked as a
 // development build, with the commit Go recorded when there is one
 // (2.0.0-dev+5e1c1ff).

@@ -199,6 +199,22 @@ func (l *stateLayout) placeScope(scope int) Size {
 	return Size{maxX - minX, maxY - minY}
 }
 
+// itemShape is the shape a transition meets at an item: a circle for the
+// start and end states, a diamond for a choice, and otherwise the rectangle
+// the item is placed in, whose rounded corners a line never reaches.
+func (l *stateLayout) itemShape(item int) Shape {
+	kind := KindRect
+	if si := l.items[item].stateIndex; si >= 0 && !l.ast.States[si].Composite {
+		switch l.ast.States[si].Kind {
+		case mermaid.StateStart, mermaid.StateEnd:
+			kind = KindCircle
+		case mermaid.StateChoice:
+			kind = KindRhombus
+		}
+	}
+	return newShape(kind, l.absRect[item])
+}
+
 // emitLeafState adds a state that is not composite in r.
 func (l *stateLayout) emitLeafState(s *mermaid.StateNode, r Rect) {
 	st := resolveStyle(s.CSSClasses, l.ast.ClassDefs)
@@ -350,7 +366,8 @@ func (l *stateLayout) run() {
 		if a < 0 || b < 0 {
 			continue
 		}
-		ra, rb := l.absRect[a], l.absRect[b]
+		ra := l.absRect[a]
+		sa, sb := l.itemShape(a), l.itemShape(b)
 		p := newPath(Outline{})
 		p.EdgeIndex = ti
 		p.Src = t.SrcSpan
@@ -368,22 +385,22 @@ func (l *stateLayout) run() {
 		var pa, pb Point
 		switch {
 		case a == b:
-			pa = Point{ra.Right(), ra.Center().Y - ra.H*0.2}
-			pb = Point{ra.Right(), ra.Center().Y + ra.H*0.2}
+			pa = sidePoint(sa, Point{ra.Right(), ra.Center().Y - ra.H*0.2}, Point{1, 0})
+			pb = sidePoint(sa, Point{ra.Right(), ra.Center().Y + ra.H*0.2}, Point{1, 0})
 			p.Outline = selfLoop(pa, pb, max(24, ra.W*0.4))
 			p.StartDir, p.EndDir = Point{-1, 0}, Point{-1, 0}
 		case len(way) > 0:
 			// The transition crosses other ranks, as one back to an earlier
 			// state usually does, so it follows the lane kept for it in each
 			// of them instead of cutting across their boxes.
-			pa = borderPoint(ra, way[0])
-			pb = borderPoint(rb, way[len(way)-1])
+			pa = shapeBorder(sa, way[0])
+			pb = shapeBorder(sb, way[len(way)-1])
 			p.Outline = laneRoute(pa, pb, way)
 			p.StartDir = unit(pa.Sub(way[0]))
 			p.EndDir = unit(pb.Sub(way[len(way)-1]))
 		default:
-			pa = borderPoint(ra, rb.Center())
-			pb = borderPoint(rb, ra.Center())
+			pa = shapeBorder(sa, sb.Rect.Center())
+			pb = shapeBorder(sb, sa.Rect.Center())
 			p.Outline = straight(pa, pb)
 			d := unit(pb.Sub(pa))
 			p.StartDir, p.EndDir = d.Neg(), d

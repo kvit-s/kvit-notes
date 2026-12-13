@@ -46,6 +46,9 @@ func main() {
 		usage()
 	}
 	flag.Parse()
+	// The update check compares the latest release with the version this
+	// program was packaged as, prerelease suffix included.
+	app.Version = appVersion()
 
 	// These two print and exit before any window starts; a Windows release
 	// build prints into the terminal it was started from (console_windows.go).

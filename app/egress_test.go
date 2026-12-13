@@ -2,6 +2,8 @@ package app
 
 import (
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
@@ -169,6 +171,111 @@ func TestUpdateCheckIsOptOutDailyAndPassive(t *testing.T) {
 	u.noteUpdateAvailable("2.0.0", "")
 	if got := u.updateAvailable(); got != "" {
 		t.Errorf("the current version is not an update: %q", got)
+	}
+}
+
+// latestReleaseServer answers as GitHub's releases/latest endpoint does,
+// with the given tag.
+func latestReleaseServer(t *testing.T, tag string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"tag_name":"` + tag + `","html_url":"https://github.com/kvit-s/kvit-notes/releases/tag/` + tag + `"}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+// A release candidate comes before the release it leads to, so a 2.0.0-rc1
+// build that finds 2.0.0 as the latest release offers it in the status bar.
+func TestAReleaseCandidateIsOfferedItsRelease(t *testing.T) {
+	latest, page, err := fetchLatestRelease(latestReleaseServer(t, "v2.0.0"), "2.0.0-rc1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest != "2.0.0" {
+		t.Fatalf("2.0.0-rc1 offered 2.0.0: latest %q, want 2.0.0", latest)
+	}
+	u := newUpdateChecker(newPrefs(memUI(t)), "2.0.0-rc1")
+	u.noteUpdateAvailable(latest, page)
+	if got := u.updateAvailable(); got != "Update available: v2.0.0" {
+		t.Errorf("notice: %q", got)
+	}
+	if got := u.releaseURL(); got != "https://github.com/kvit-s/kvit-notes/releases/tag/v2.0.0" {
+		t.Errorf("release page: %q", got)
+	}
+}
+
+// Each kind of running version is offered only a release that comes after
+// it: a prerelease counts as itself, and a build that was not packaged as a
+// release counts as its base version.
+func TestWhichReleaseIsOffered(t *testing.T) {
+	cases := []struct {
+		current, tag, want string
+	}{
+		{"2.0.0-rc1", "v2.0.0", "2.0.0"},
+		{"2.0.0-rc1", "v2.0.0-rc1", ""},
+		{"2.0.0-rc1", "v1.0.0", ""},
+		{"2.0.0-rc2", "v2.0.1", "2.0.1"},
+		{"2.0.0", "v2.0.0", ""},
+		{"2.0.0", "v2.0.1", "2.0.1"},
+		{"2.0.0-dev+5e1c1ff", "v2.0.0", ""},
+		{"2.0.0-dev", "v2.0.0", ""},
+		{"2.0.0-dev+5e1c1ff", "v2.0.1", "2.0.1"},
+	}
+	for _, c := range cases {
+		got, _, err := fetchLatestRelease(latestReleaseServer(t, c.tag), c.current)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != c.want {
+			t.Errorf("%s offered %s: got %q, want %q", c.current, c.tag, got, c.want)
+		}
+	}
+}
+
+// A notice found by a 2.0.0-rc1 build goes once 2.0.0 is installed: the
+// release it named is no longer newer than the running version.
+func TestTheNoticeGoesOnceItsReleaseIsInstalled(t *testing.T) {
+	p := newPrefs(memUI(t))
+	newUpdateChecker(p, "2.0.0-rc1").noteUpdateAvailable("2.0.0", "https://example.com/releases/2.0.0")
+	for current, want := range map[string]string{
+		"2.0.0-rc1":         "Update available: v2.0.0",
+		"2.0.0-rc2":         "Update available: v2.0.0",
+		"2.0.0":             "",
+		"2.0.1":             "",
+		"2.0.0-dev+5e1c1ff": "",
+		"":                  "",
+	} {
+		if got := newUpdateChecker(p, current).updateAvailable(); got != want {
+			t.Errorf("running %q: notice %q, want %q", current, got, want)
+		}
+	}
+}
+
+// The window's update check compares with the version the command set,
+// prerelease suffix included, and an unset version never checks.
+func TestTheUpdateCheckUsesTheProgramsVersion(t *testing.T) {
+	old := Version
+	t.Cleanup(func() { Version = old })
+	Version = "2.0.0-rc1"
+	s := openVault(t, notes{"a.md": "# A\n"})
+	s.do(func() {
+		if s.w.updates.current != "2.0.0-rc1" {
+			t.Errorf("the window's update check compares with %q, want 2.0.0-rc1", s.w.updates.current)
+		}
+	})
+
+	u := newUpdateChecker(newPrefs(memUI(t)), "")
+	// Empty is not set, so only the unknown version can stop the check.
+	t.Setenv("KVIT_DISABLE_UPDATE_CHECK", "")
+	ran := false
+	u.maybeCheck(func() { ran = true })
+	if !ran {
+		t.Error("an unknown version must finish at once, without a request")
+	}
+	if _, ok := u.p.value(updateAtKey); ok {
+		t.Error("an unknown version must not record a check")
 	}
 }
 

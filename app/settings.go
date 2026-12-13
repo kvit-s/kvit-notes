@@ -252,7 +252,7 @@ func typographySettings(ui *kvitui.UI, relayout func()) *unison.Panel {
 func generalSettings(ui *kvitui.UI) *unison.Panel {
 	p := newPrefs(ui)
 	eg := newEgress(p)
-	up := newUpdateChecker(p, appBaseVersion)
+	up := newUpdateChecker(p, Version)
 	var rows []unison.Paneler
 	if tray != nil {
 		keep := kvitui.NewCheck(ui, "Keep running in the tray when the window is closed")

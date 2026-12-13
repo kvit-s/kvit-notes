@@ -35,8 +35,13 @@ const (
 	updateAvailK = "updates.updateAvailable"
 )
 
-// appBaseVersion mirrors cmd/kvit-notes/version.go baseVersion.
-const appBaseVersion = "2.0.0"
+// Version is the version the running program reports, such as 2.0.0,
+// 2.0.0-rc1 or 2.0.0-dev+5e1c1ff for a build that was not packaged: the
+// update check compares the latest release with it. The command sets it from
+// appVersion in cmd/kvit-notes/version.go before it opens a window. While it
+// is empty the update check never runs, since nothing can be compared with an
+// unknown version.
+var Version string
 
 // maxRemoteBytes is the largest remote picture, preview or update answer
 // read: a preview thumbnail or an inline image.
@@ -344,12 +349,18 @@ func (u *updateChecker) latestVersion() string { return u.p.string(updateVerKey,
 // releaseURL opens the release page when the notice is clicked.
 func (u *updateChecker) releaseURL() string { return u.p.string(updateURLKey, "") }
 
-// updateAvailable is the notice text, "" when none.
+// updateAvailable is the notice text, "" when none. A release found earlier
+// is shown only while it is newer than the running version, so the notice
+// goes once that release, or a later one, is installed.
 func (u *updateChecker) updateAvailable() string {
-	if u.p.bool(updateAvailK, false) && u.latestVersion() != "" {
-		return "Update available: v" + u.latestVersion()
+	latest := u.latestVersion()
+	if !u.p.bool(updateAvailK, false) || latest == "" || u.current == "" {
+		return ""
 	}
-	return ""
+	if compareVersions(latest, runningRelease(u.current)) <= 0 {
+		return ""
+	}
+	return "Update available: v" + latest
 }
 
 // noteUpdateAvailable records a newer release for the status bar.
@@ -376,9 +387,10 @@ const updateEndpoint = "https://api.github.com/repos/kvit-s/kvit-notes/releases/
 
 // maybeCheck runs the daily update check in the background when due: at most
 // once a day, stamped before the request so a mid-flight exit still counts,
-// never when KVIT_DISABLE_UPDATE_CHECK is set (tests, packaging).
+// never when KVIT_DISABLE_UPDATE_CHECK is set (tests, packaging) or the
+// running version is not known (Version unset).
 func (u *updateChecker) maybeCheck(done func()) {
-	if !u.shouldCheck() {
+	if !u.shouldCheck() || u.current == "" {
 		if done != nil {
 			done()
 		}
@@ -403,9 +415,9 @@ func (u *updateChecker) maybeCheck(done func()) {
 }
 
 // fetchLatestRelease reads the GitHub releases latest payload and returns the
-// newest release when it is newer than current: its version without a leading
-// "v" and its page URL. "" when current is newest or the payload does not
-// parse.
+// newest release when it is newer than current, as runningRelease counts it:
+// its version without a leading "v" and its page URL. "" when current is
+// newest or the payload does not parse.
 func fetchLatestRelease(endpoint, current string) (latest, page string, err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -417,18 +429,25 @@ func fetchLatestRelease(endpoint, current string) (latest, page string, err erro
 	if version == "" {
 		return "", "", nil
 	}
-	if compareVersions(version, strings.TrimPrefix(current, "v")) <= 0 && compareVersions(version, current) <= 0 {
-		return "", "", nil
-	}
-	// Compare against the running version without its -dev suffix.
-	base := current
-	if i := strings.Index(base, "-"); i >= 0 {
-		base = base[:i]
-	}
-	if compareVersions(version, strings.TrimPrefix(base, "v")) <= 0 {
+	if compareVersions(version, runningRelease(current)) <= 0 {
 		return "", "", nil
 	}
 	return version, url, nil
+}
+
+// runningRelease is the version a release is compared with: the running
+// version, except that a build not packaged as a release (2.0.0-dev or
+// 2.0.0-dev+5e1c1ff, see cmd/kvit-notes/version.go) counts as its base
+// version, since it may be built from source after that version's release,
+// and so is not offered it. A prerelease such as 2.0.0-rc1 counts as itself,
+// which comes before 2.0.0, so 2.0.0 is offered to it.
+func runningRelease(current string) string {
+	v := strings.TrimPrefix(strings.TrimSpace(current), "v")
+	release, pre := splitPrerelease(v)
+	if pre == "dev" || strings.HasPrefix(pre, "dev+") {
+		return release
+	}
+	return v
 }
 
 // parseLatestPayload reads a GitHub releases/latest JSON payload: tag_name as

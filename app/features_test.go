@@ -1286,6 +1286,10 @@ func TestRecentSearches(t *testing.T) {
 // block's kind, the path and the block count; saving adds the time to Saved,
 // and a newer release leads as a notice.
 func TestStatusOrderWithSavedTimeAndUpdateNotice(t *testing.T) {
+	// The notice compares with the running version, which the command sets.
+	old := Version
+	t.Cleanup(func() { Version = old })
+	Version = "2.0.0"
 	s := openVault(t, notes{"A.md": "first line\nsecond line\n"})
 	s.do(func() { s.w.Editor.FocusBlock(0, 11) })
 	// The order: Block Ln Col, then kind, path, block and char counts.
