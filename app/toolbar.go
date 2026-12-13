@@ -128,7 +128,9 @@ func NewToolbar(ui *kvitui.UI, ed *editor.Editor, hooks ToolbarHooks) *Toolbar {
 	if hooks.Link != nil {
 		// The window answers Ctrl+K itself (Window.keyDown), so the command
 		// is not added to it: its key is there for the tooltip, "Link
-		// (Ctrl+K)" on the Windows form and "Link" on the macOS form.
+		// (Ctrl+K)" on the Windows form. The macOS form writes no key in a
+		// tooltip, and the button already shows the word "Link", so it has
+		// no tooltip there.
 		link := kvitui.NewCommandButton(ui, &kvitui.Command{Name: "Link",
 			Shortcut: kvitui.Keys(unison.KeyK, kvitui.ModPrimary), Run: hooks.Link})
 		link.Form = kvitui.ButtonFlat

@@ -17,7 +17,7 @@ notices`; edit the manifest, not this file.
 ## Kvit UI (kvit-ui)
 
 - **Go module:** github.com/kvit-s/kvit-ui
-- **Version:** v0.0.0-20261211201011-08707440e7c5
+- **Version:** v0.0.0-20261213175423-44a1d0bd660d
 - **License:** MPL-2.0 AND (Unlicense OR BSD-3-Clause)
 - **Origin:** https://github.com/kvit-s/kvit-ui (the Kvit component library, the same project as Kvit Notes). It includes a modified copy of go-text's fontscan package from go-text/typesetting v0.3.5, in text/internal/fontscan, under go-text's licence (Unlicense OR BSD-3-Clause); the change is text/internal/fontscan/face-loader.patch, described in text/internal/fontscan/KVIT-PATCH.md
 - **Files:** compiled into the kvit-notes executable, with the stylesheet, scripts and page templates of its phone package (phone/static, phone/templates), which it wrote itself

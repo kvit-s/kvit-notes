@@ -26,8 +26,10 @@ type buttonKey struct {
 // shortcut: the toolbar's Back, Forward and Link, the note list's New note,
 // and the find bar's Previous match, Next match and Close. On the Windows
 // form the tooltip is the name with the key after it in parentheses, written
-// by kvit-ui; on the macOS form it is the name alone, as Mac apps show it;
-// and a screen reader is told the name alone on both.
+// by kvit-ui. On the macOS form a symbol button's tooltip is the name alone,
+// as Mac apps show it, and Link, which draws its name as words, has none,
+// since it would only say the word the button shows. A screen reader is told
+// the name alone on both.
 func TestIconButtonKeysByForm(t *testing.T) {
 	buttons := []buttonKey{
 		{"Back", "Alt+Left", false},
@@ -60,7 +62,7 @@ func checkButtonKeys(t *testing.T, form kvitui.Form, buttons []buttonKey) {
 	s.do(func() { s.w.openFind(false) })
 	for _, want := range buttons {
 		var tip, said string
-		found := false
+		found, words := false, false
 		s.do(func() {
 			in := s.w.Win.Content()
 			if want.inFindBar {
@@ -68,6 +70,7 @@ func checkButtonKeys(t *testing.T, form kvitui.Form, buttons []buttonKey) {
 			}
 			if b := commandButton(in, want.name); b != nil {
 				found = true
+				_, words = b.Self.(*kvitui.Button)
 				tip = b.Self.(interface{ TooltipWords() string }).TooltipWords()
 				said = s.screen.AccessibilityNodeFor(b).Name
 			}
@@ -76,9 +79,15 @@ func checkButtonKeys(t *testing.T, form kvitui.Form, buttons []buttonKey) {
 			t.Errorf("no button runs %q", want.name)
 			continue
 		}
+		// On the macOS form, which writes no key in a tooltip, a button
+		// that draws its name as words has no tooltip, since it would only
+		// repeat them.
 		wantTip := want.name
-		if form == kvitui.FormWindows {
+		switch {
+		case form == kvitui.FormWindows:
 			wantTip += " (" + want.key + ")"
+		case words:
+			wantTip = ""
 		}
 		if tip != wantTip {
 			t.Errorf("%s's tooltip is %q, want %q", want.name, tip, wantTip)
