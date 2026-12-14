@@ -36,8 +36,9 @@
 #   1. stops if a condition it can check is not met;
 #   2. puts back on disk each file ever committed under planning/ that is
 #      missing there (planning/ is ignored, so they stay out of git), except
-#      those main has under requests/, and saves every branch and tag in
-#      planning/before-rewrite.bundle;
+#      those main once had under requests/ (requests to other projects and
+#      their results, now in Kvit Works's shared box for kvit-notes), and
+#      saves every branch and tag in planning/before-rewrite.bundle;
 #   3. removes planning/ from every commit of every branch with git
 #      filter-branch, changing nothing else;
 #   4. checks that main's files are unchanged, that no branch or tag reaches
@@ -110,9 +111,12 @@ if ! $trial; then
 fi
 
 # 2. Copies on disk, and a bundle of every branch and tag as they are now.
+# The names of the files main once had under requests/, which are kept in
+# Kvit Works's shared box for kvit-notes rather than put back.
+moved=$(git log main --format= --name-only -- requests | sed -n 's|^requests/||p' | sort -u)
 while IFS= read -r f; do
 	[ -e "$f" ] && continue
-	git cat-file -e "main:requests/$(basename "$f")" 2>/dev/null && continue
+	grep -qxF "$(basename "$f")" <<<"$moved" && continue
 	last=$(git rev-list -1 main -- "$f")
 	src=$last
 	git cat-file -e "$last:$f" 2>/dev/null || src=$last^

@@ -25,7 +25,6 @@ Kvit component library (`~/kvit-ui`).
 | `tools/fetch-zig.sh` | Downloads zig 0.16.0 for this machine into a folder, checks its SHA-256 and prints the folder to put on the PATH (used by the release workflow) |
 | `tools/roundtrip` | Reads Markdown files through the editor's parser and serializer and reports which come back changed, without writing them |
 | `tools/remove-planning-from-history.sh` | Removes `planning/` from every commit of every branch, should it reach a commit again, and has Kvit Works map the old commits to the new ones. Run by hand in the project folder, never in a track's copy; its first lines say when. It prints the force-push without running it |
-| `requests` | Requests this repository sent to another Kvit project, such as kvit-ui, each with its result beside it as `<name>-result.md`. A new request to another project is written here |
 
 The editor started as a port of the Shirei prototype in `~/kvit-shirei`
 (`model.go`, `inline.go`, `doc.go` nearly unchanged; the drawing and input
@@ -137,5 +136,10 @@ not run the tests, so run `./build.sh --test` before committing work
   ignored, and holds local working material: launch, marketing and business
   planning and notes on experiments. Strategy documents never go into this
   repository or its history. Never add an exception for `planning/` to
-  `.gitignore`, and never write a request to another project there, since
-  its result would be saved beside it and never committed.
+  `.gitignore`.
+- **Requests to other projects are not files of this repository.** Write a
+  request to another project's agent in a file outside the project folder,
+  such as in the system's temporary folder. Kvit Works keeps it and its
+  result in Kvit Works's shared box for kvit-notes, which
+  `kvit-works-remote box list` lists and `box read FILE` prints. The
+  requests kvit-notes sent earlier, and their results, are there too.
