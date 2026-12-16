@@ -24,3 +24,9 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	rsc.io/qr v0.2.0 // indirect
 )
+
+// canvas 0.3.2 plus one commit that frees the graphics-card textures of dashed
+// and curved lines, rounded clips and pictures, which 0.3.2 never frees. It
+// names v0.3.2 alone, so it stops applying once unison asks for a newer canvas;
+// CLAUDE.md says when to remove it.
+replace github.com/richardwilkes/canvas v0.3.2 => github.com/kvit-s/canvas v0.3.2-kvit.1

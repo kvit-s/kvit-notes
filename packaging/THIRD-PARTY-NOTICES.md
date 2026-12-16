@@ -59,9 +59,9 @@ notices`; edit the manifest, not this file.
 ## canvas
 
 - **Go module:** github.com/richardwilkes/canvas
-- **Version:** v0.3.2
+- **Version:** github.com/kvit-s/canvas v0.3.2-kvit.1
 - **License:** MPL-2.0
-- **Origin:** https://github.com/richardwilkes/canvas (its README describes it as a pure-Go reimplementation of Skia's rendering subsystems)
+- **Origin:** https://github.com/kvit-s/canvas, which is release 0.3.2 of https://github.com/richardwilkes/canvas (its README describes it as a pure-Go reimplementation of Skia's rendering subsystems) plus one commit that frees graphics-card textures; go.mod's replace line takes it
 - **Files:** compiled into the kvit-notes executable
 - **License text:** the module's LICENSE, shipped as go/github.com/richardwilkes/canvas/LICENSE
 - **Ships in:** windows, macos, linux

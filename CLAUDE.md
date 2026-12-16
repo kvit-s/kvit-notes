@@ -113,13 +113,25 @@ not run the tests, so run `./build.sh --test` before committing work
   a change in kvit-ui reaches this repository only after it is pushed and
   `go.mod` is moved to it, which `./build.sh --update-gh` does (with any
   other option, before it); a plain build never moves it. The option runs
-  `go get github.com/kvit-s/kvit-ui@main` and `go mod tidy`. `go.mod` has
-  no `replace` line: kvit-ui keeps its one patched go-text package inside
-  its own module, so go-text is go-text's own release. It writes the
+  `go get github.com/kvit-s/kvit-ui@main` and `go mod tidy`. It writes the
   versions of kvit-ui and go-text into `packaging/sbom.yaml`, which packaging checks against each program,
   and rewrites `packaging/THIRD-PARTY-NOTICES.md` from it. It then names
   commits in `../kvit-ui` that are not on GitHub, and uncommitted changes
   there, since no build can have them.
+
+  `go.mod` has one `replace` line, for canvas, the library unison draws
+  with: it takes `github.com/kvit-s/canvas v0.3.2-kvit.1`, a public copy of
+  canvas 0.3.2 plus one commit. canvas 0.3.2, drawing with the graphics card
+  as the window does, never frees the textures it makes for dashed and
+  curved lines, clips to a rounded path, and pictures, so memory grows with
+  every redraw; the commit frees them. The line names v0.3.2 alone, so it
+  stops applying once unison or kvit-ui asks for a newer canvas, and
+  `--update-gh` then says so. Remove it once the canvas release in use has
+  the fix, and give canvas's entry in `packaging/sbom.yaml` that release's
+  version and origin again; if the release does not have the fix, the copy
+  needs a tag for that release and the line has to name both. No other
+  module is replaced: kvit-ui keeps its one patched go-text package inside
+  its own module, so go-text is go-text's own release.
 
   Never point `go.mod` at a folder such as `../kvit-ui`: a track's copy is
   committed where no such folder is beside it, and the commit then fails.

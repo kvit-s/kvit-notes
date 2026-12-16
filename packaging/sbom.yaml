@@ -101,10 +101,12 @@ components:
 
   - name: canvas
     go_module: github.com/richardwilkes/canvas
-    version: v0.3.2
+    version: github.com/kvit-s/canvas v0.3.2-kvit.1
     spdx: MPL-2.0
-    origin: https://github.com/richardwilkes/canvas (its README describes it as
-      a pure-Go reimplementation of Skia's rendering subsystems)
+    origin: https://github.com/kvit-s/canvas, which is release 0.3.2 of
+      https://github.com/richardwilkes/canvas (its README describes it as a
+      pure-Go reimplementation of Skia's rendering subsystems) plus one commit
+      that frees graphics-card textures; go.mod's replace line takes it
     files: compiled into the kvit-notes executable
     license_file: the module's LICENSE, shipped as
       go/github.com/richardwilkes/canvas/LICENSE

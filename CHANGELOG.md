@@ -8,6 +8,15 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Fixed
+
+- Memory no longer grows without limit while a window shows a diagram with
+  dashed or curved lines, or as more and more pictures are shown. When a
+  window was drawn with the graphics card, the drawing library, canvas
+  0.3.2, never freed the textures it made for them. Kvit Notes is now built
+  with a copy of that release that frees them (`github.com/kvit-s/canvas`,
+  v0.3.2-kvit.1).
+
 ## [2.0.0-rc1] - 2026-12-13
 
 The first release candidate of Kvit Notes 2.0, a test version. Kvit Notes is
