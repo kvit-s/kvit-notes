@@ -11,7 +11,7 @@ package app
 import (
 	"slices"
 
-	kvitui "github.com/kvit-s/kvit-ui"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 )
 
 // prefs reads and writes the app's settings.

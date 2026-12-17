@@ -7,7 +7,7 @@ package app
 import (
 	"strings"
 
-	kvitui "github.com/kvit-s/kvit-ui"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 	"github.com/richardwilkes/unison"
 )
 

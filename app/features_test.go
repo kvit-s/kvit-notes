@@ -18,8 +18,8 @@ import (
 
 	"github.com/kvit-s/kvit-notes/editor"
 	"github.com/kvit-s/kvit-notes/export"
-	kvitui "github.com/kvit-s/kvit-ui"
-	"github.com/kvit-s/kvit-ui/tokens"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
+	"github.com/kvit-s/kvit-ui/kvitui/tokens"
 	"github.com/richardwilkes/toolbox/v2/geom"
 	"github.com/richardwilkes/toolbox/v2/uti"
 	"github.com/richardwilkes/unison"

@@ -12,8 +12,8 @@ import (
 	"github.com/kvit-s/kvit-notes/editor"
 	"github.com/kvit-s/kvit-notes/ignore"
 	"github.com/kvit-s/kvit-notes/vault"
-	kvitui "github.com/kvit-s/kvit-ui"
-	"github.com/kvit-s/kvit-ui/tokens"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
+	"github.com/kvit-s/kvit-ui/kvitui/tokens"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/enums/mod"
 )

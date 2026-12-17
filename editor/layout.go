@@ -11,7 +11,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/kvit-s/kvit-ui/text"
+	"github.com/kvit-s/kvit-ui/kvitui/text"
 )
 
 // blockLayout is one block's text as drawn: the projection of its source,

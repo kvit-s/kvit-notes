@@ -12,7 +12,7 @@ import (
 	"strconv"
 
 	"github.com/kvit-s/kvit-notes/editor"
-	kvitui "github.com/kvit-s/kvit-ui"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 	"github.com/richardwilkes/toolbox/v2/geom"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/enums/align"

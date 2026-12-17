@@ -24,7 +24,7 @@ import (
 
 	"github.com/kvit-s/kvit-notes/editor"
 	"github.com/kvit-s/kvit-notes/vault"
-	"github.com/kvit-s/kvit-ui/platform"
+	"github.com/kvit-s/kvit-ui/kvitui/platform"
 	"github.com/richardwilkes/toolbox/v2/geom"
 	"github.com/richardwilkes/toolbox/v2/uti"
 	"github.com/richardwilkes/unison"

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	kvitui "github.com/kvit-s/kvit-ui"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 )
 
 // memUI returns a UI without a settings file, so prefs last for the process.

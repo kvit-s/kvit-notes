@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/kvit-s/kvit-notes/app"
-	"github.com/kvit-s/kvit-ui/platform"
+	"github.com/kvit-s/kvit-ui/kvitui/platform"
 	"github.com/richardwilkes/unison"
 )
 

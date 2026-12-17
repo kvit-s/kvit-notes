@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	kvitui "github.com/kvit-s/kvit-ui"
-	"github.com/kvit-s/kvit-ui/text"
-	"github.com/kvit-s/kvit-ui/uitest"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
+	"github.com/kvit-s/kvit-ui/kvitui/text"
+	"github.com/kvit-s/kvit-ui/kvitui/uitest"
 	"github.com/richardwilkes/toolbox/v2/geom"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/enums/mod"

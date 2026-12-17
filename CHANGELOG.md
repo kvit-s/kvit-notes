@@ -16,6 +16,9 @@ and this project adheres to
   0.3.2, never freed the textures it made for them. Kvit Notes is now built
   with a copy of that release that frees them (`github.com/kvit-s/canvas`,
   v0.3.2-kvit.1).
+- The downloads now include the MIT licence of Heroicons, whose
+  inbox-arrow-down symbol kvit-ui redrew for its icon font
+  (`fonts/Heroicons-LICENSE.txt` in the licences folder).
 
 ## [2.0.0-rc1] - 2026-12-13
 

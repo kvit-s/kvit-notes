@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/kvit-s/kvit-notes/editor"
-	kvitui "github.com/kvit-s/kvit-ui"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 	"github.com/richardwilkes/unison"
 )
 

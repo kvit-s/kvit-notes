@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	kvitui "github.com/kvit-s/kvit-ui"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 )
 
 func spansOf(s string) []span { return parseInline([]rune(s)) }

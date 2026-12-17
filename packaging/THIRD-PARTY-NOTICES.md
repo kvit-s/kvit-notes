@@ -17,11 +17,11 @@ notices`; edit the manifest, not this file.
 ## Kvit UI (kvit-ui)
 
 - **Go module:** github.com/kvit-s/kvit-ui
-- **Version:** v0.0.0-20261213175423-44a1d0bd660d
+- **Version:** v0.0.0-20261217185531-576f8201474b
 - **License:** MPL-2.0 AND (Unlicense OR BSD-3-Clause)
-- **Origin:** https://github.com/kvit-s/kvit-ui (the Kvit component library, the same project as Kvit Notes). It includes a modified copy of go-text's fontscan package from go-text/typesetting v0.3.5, in text/internal/fontscan, under go-text's licence (Unlicense OR BSD-3-Clause); the change is text/internal/fontscan/face-loader.patch, described in text/internal/fontscan/KVIT-PATCH.md
-- **Files:** compiled into the kvit-notes executable, with the stylesheet, scripts and page templates of its phone package (phone/static, phone/templates), which it wrote itself
-- **License text:** the module's LICENSE, shipped as go/github.com/kvit-s/kvit-ui/LICENSE; the fontscan copy's licence is text/internal/fontscan/LICENSE in the module, the same text as go-text's LICENSE, shipped as go/github.com/go-text/typesetting/LICENSE
+- **Origin:** https://github.com/kvit-s/kvit-ui (the Kvit component library, the same project as Kvit Notes). It includes a modified copy of go-text's fontscan package from go-text/typesetting v0.3.5, in kvitui/text/internal/fontscan, under go-text's licence (Unlicense OR BSD-3-Clause); the change is kvitui/text/internal/fontscan/face-loader.patch, described in kvitui/text/internal/fontscan/KVIT-PATCH.md
+- **Files:** compiled into the kvit-notes executable, with the stylesheet, scripts and page templates of its phone package (kvitui/phone/static, kvitui/phone/templates), which it wrote itself, and the busy pointer (kvitui/busypointer.svg), which is unison's arrow pointer (resources/images/cursor_arrow.svg, MPL-2.0) with a ring kvit-ui drew
+- **License text:** the module's LICENSE, shipped as go/github.com/kvit-s/kvit-ui/LICENSE; the fontscan copy's licence is kvitui/text/internal/fontscan/LICENSE in the module, the same text as go-text's LICENSE, shipped as go/github.com/go-text/typesetting/LICENSE
 - **Ships in:** windows, macos, linux
 - **Obligations:** None beyond MPL-2.0 for kvit-ui's own code; for the fontscan copy, none under the Unlicense, and go-text's BSD-3-Clause notice is shipped as well.
 
@@ -245,9 +245,19 @@ notices`; edit the manifest, not this file.
 
 - **Version:** 2.1
 - **License:** MIT
-- **Origin:** https://phosphoricons.com, through kvit-ui's icons/Phosphor.ttf
+- **Origin:** https://phosphoricons.com, through kvit-ui's kvitui/icons/Phosphor.ttf
 - **Files:** Phosphor.ttf, embedded in the kvit-notes executable
-- **License text:** kvit-ui's icons/Phosphor-LICENSE.txt, shipped as fonts/Phosphor-LICENSE.txt
+- **License text:** kvit-ui's kvitui/icons/Phosphor-LICENSE.txt, shipped as fonts/Phosphor-LICENSE.txt
+- **Ships in:** windows, macos, linux
+- **Obligations:** Keep the copyright and permission notice.
+
+## Heroicons inbox-arrow-down shape (in kvit-ui's icon font)
+
+- **Version:** outline inbox-arrow-down, redrawn by kvit-ui
+- **License:** MIT
+- **Origin:** https://heroicons.com (Tailwind Labs), through kvit-ui, which redrew the shape on Phosphor's grid as its own "inbox" symbol (tools/icon-font/symbols.go in kvit-ui)
+- **Files:** one symbol of Phosphor.ttf (U+F800), embedded in the kvit-notes executable with the rest of the font
+- **License text:** kvit-ui's kvitui/icons/Heroicons-LICENSE.txt, shipped as fonts/Heroicons-LICENSE.txt
 - **Ships in:** windows, macos, linux
 - **Obligations:** Keep the copyright and permission notice.
 
@@ -343,7 +353,7 @@ notices`; edit the manifest, not this file.
 
 ## AppImage type-2 runtime
 
-- **Version:** commit 75849dce7cc37e4319b633df1f116ca895c71a12
+- **Version:** release 20251108, commit dd6cebedcbddde9c82f89b011e8e1d40b6e43868
 - **License:** MIT AND LGPL-2.1-only AND BSD-2-Clause AND BSD-3-Clause AND Zlib
 - **Origin:** https://github.com/AppImage/type2-runtime
 - **Files:** the static-pie executable header prepended to the Linux AppImage; includes musl libc, libfuse, squashfuse, libzstd and zlib

@@ -36,7 +36,7 @@ import (
 	"unicode"
 
 	"github.com/go-text/typesetting/segmenter"
-	"github.com/kvit-s/kvit-ui/text"
+	"github.com/kvit-s/kvit-ui/kvitui/text"
 )
 
 // measuresLeast reports whether a table's least column widths are wanted:

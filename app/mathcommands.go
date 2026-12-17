@@ -7,7 +7,7 @@ package app
 // ones in the setting "math.recentCommands".
 
 import (
-	kvitui "github.com/kvit-s/kvit-ui"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 
 	"github.com/kvit-s/kvit-notes/mathcmd"
 	"github.com/kvit-s/kvit-notes/mathtex"

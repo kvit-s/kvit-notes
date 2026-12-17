@@ -9,6 +9,7 @@ licenses/LICENSE.microtex
 licenses/LICENSE.tinyxml2
 licenses/THIRD-PARTY-NOTICES.md
 licenses/fonts/DejaVu-Sans-Mono-LICENSE.txt
+licenses/fonts/Heroicons-LICENSE.txt
 licenses/fonts/Phosphor-LICENSE.txt
 licenses/fonts/Roboto-LICENSE.txt
 licenses/go/github.com/HugoSmits86/nativewebp/LICENSE

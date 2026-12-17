@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/kvit-s/kvit-notes/kanban"
-	kvitui "github.com/kvit-s/kvit-ui"
-	"github.com/kvit-s/kvit-ui/uitest"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
+	"github.com/kvit-s/kvit-ui/kvitui/uitest"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/drag"
 )

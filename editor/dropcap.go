@@ -11,7 +11,7 @@ import (
 	"math"
 	"strconv"
 
-	"github.com/kvit-s/kvit-ui/text"
+	"github.com/kvit-s/kvit-ui/kvitui/text"
 	"github.com/richardwilkes/unison"
 )
 

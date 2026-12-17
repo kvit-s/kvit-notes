@@ -15,8 +15,8 @@ import (
 	"unicode"
 
 	"github.com/kvit-s/kvit-notes/links"
-	"github.com/kvit-s/kvit-ui/palette"
-	"github.com/kvit-s/kvit-ui/text"
+	"github.com/kvit-s/kvit-ui/kvitui/palette"
+	"github.com/kvit-s/kvit-ui/kvitui/text"
 )
 
 type spanKind int

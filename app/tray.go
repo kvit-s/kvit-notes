@@ -13,8 +13,8 @@ package app
 import (
 	"image"
 
-	kvitui "github.com/kvit-s/kvit-ui"
-	"github.com/kvit-s/kvit-ui/platform"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
+	"github.com/kvit-s/kvit-ui/kvitui/platform"
 	"github.com/richardwilkes/unison"
 )
 

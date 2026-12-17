@@ -3,7 +3,7 @@ package editor
 import (
 	"weak"
 
-	kvitui "github.com/kvit-s/kvit-ui"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 )
 
 // changeWatcher is a UI that lets go of a hook once its owner is no longer

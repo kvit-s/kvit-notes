@@ -9,7 +9,7 @@ import (
 	"slices"
 
 	"github.com/kvit-s/kvit-notes/editor"
-	kvitui "github.com/kvit-s/kvit-ui"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 	"github.com/richardwilkes/canvas/pdf"
 	"github.com/richardwilkes/canvas/stream"
 	"github.com/richardwilkes/toolbox/v2/geom"

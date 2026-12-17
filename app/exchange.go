@@ -15,8 +15,8 @@ import (
 	"strings"
 
 	"github.com/kvit-s/kvit-notes/export"
-	kvitui "github.com/kvit-s/kvit-ui"
-	"github.com/kvit-s/kvit-ui/tokens"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
+	"github.com/kvit-s/kvit-ui/kvitui/tokens"
 	"github.com/richardwilkes/unison"
 )
 

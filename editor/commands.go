@@ -7,7 +7,7 @@ package editor
 import (
 	"slices"
 
-	kvitui "github.com/kvit-s/kvit-ui"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 )
 
 // KindChoice is a kind of block by the name the toolbar gives it.

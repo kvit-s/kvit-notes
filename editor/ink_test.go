@@ -3,10 +3,10 @@ package editor
 import (
 	"testing"
 
-	kvitui "github.com/kvit-s/kvit-ui"
-	"github.com/kvit-s/kvit-ui/palette"
-	"github.com/kvit-s/kvit-ui/tokens"
-	"github.com/kvit-s/kvit-ui/uitest"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
+	"github.com/kvit-s/kvit-ui/kvitui/palette"
+	"github.com/kvit-s/kvit-ui/kvitui/tokens"
+	"github.com/kvit-s/kvit-ui/kvitui/uitest"
 )
 
 // An embedding's ink: the colour of the ordinary text of a document drawn

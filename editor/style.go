@@ -3,10 +3,10 @@ package editor
 import (
 	"sync"
 
-	kvitui "github.com/kvit-s/kvit-ui"
-	"github.com/kvit-s/kvit-ui/palette"
-	"github.com/kvit-s/kvit-ui/text"
-	"github.com/kvit-s/kvit-ui/tokens"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
+	"github.com/kvit-s/kvit-ui/kvitui/palette"
+	"github.com/kvit-s/kvit-ui/kvitui/text"
+	"github.com/kvit-s/kvit-ui/kvitui/tokens"
 )
 
 // The editor's geometry, in design pixels at the default interface size; each

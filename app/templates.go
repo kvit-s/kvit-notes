@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/kvit-s/kvit-notes/vault"
-	kvitui "github.com/kvit-s/kvit-ui"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 	"github.com/richardwilkes/unison"
 )
 

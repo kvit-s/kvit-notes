@@ -35,16 +35,19 @@ release_version
 
 # ── Pinned tools
 #
-# The digests were recorded on 2026-08-02 and match what these URLs served
-# on 2026-09-27. The runtime is pinned apart
-# from appimagetool so that an older runtime inside the tool cannot bring back
-# the libfuse.so.2 dependency on FUSE 3 systems. Its source is
-# AppImage/type2-runtime at commit 75849dce7cc37e4319b633df1f116ca895c71a12
-# (packaging/sbom.yaml); keep the URL, digest, commit and that entry together.
-APPIMAGETOOL_URL=https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
-APPIMAGETOOL_SHA256=a6d71e2b6cd66f8e8d16c37ad164658985e0cf5fcaa950c90a482890cb9d13e0
-APPIMAGE_RUNTIME_URL=https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64
-APPIMAGE_RUNTIME_SHA256=1cc49bcf1e2ccd593c379adb17c9f85a36d619088296504de95b1d06215aebbf
+# Both come from numbered upstream releases, appimagetool 1.9.1 and
+# type2-runtime 20251108. The digests are the ones GitHub lists for those
+# release files, checked on 2026-12-17. A "continuous" build is not used:
+# upstream replaces it with each new build, which changes its digest. The
+# runtime is pinned apart from appimagetool so that an older runtime inside
+# the tool cannot bring back the libfuse.so.2 dependency on FUSE 3 systems.
+# Its source is AppImage/type2-runtime at commit
+# dd6cebedcbddde9c82f89b011e8e1d40b6e43868 (packaging/sbom.yaml); keep the
+# URL, digest, commit and that entry together.
+APPIMAGETOOL_URL=https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+APPIMAGE_RUNTIME_URL=https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+APPIMAGE_RUNTIME_SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
 TREE_NAME=Kvit_Notes-$VERSION-linux-x86_64
 TARBALL=$TREE_NAME.tar.gz

@@ -12,6 +12,7 @@ Contents/Resources/licenses/LICENSE.microtex
 Contents/Resources/licenses/LICENSE.tinyxml2
 Contents/Resources/licenses/THIRD-PARTY-NOTICES.md
 Contents/Resources/licenses/fonts/DejaVu-Sans-Mono-LICENSE.txt
+Contents/Resources/licenses/fonts/Heroicons-LICENSE.txt
 Contents/Resources/licenses/fonts/Phosphor-LICENSE.txt
 Contents/Resources/licenses/fonts/Roboto-LICENSE.txt
 Contents/Resources/licenses/go/github.com/HugoSmits86/nativewebp/LICENSE

@@ -13,7 +13,7 @@ import (
 	"testing"
 
 	"github.com/kvit-s/kvit-notes/diagram"
-	"github.com/kvit-s/kvit-ui/uitest"
+	"github.com/kvit-s/kvit-ui/kvitui/uitest"
 	"github.com/richardwilkes/toolbox/v2/geom"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/enums/mod"

@@ -3,8 +3,8 @@ package main
 import (
 	"testing"
 
-	"github.com/kvit-s/kvit-ui/tokens"
-	"github.com/kvit-s/kvit-ui/uitest"
+	"github.com/kvit-s/kvit-ui/kvitui/tokens"
+	"github.com/kvit-s/kvit-ui/kvitui/uitest"
 )
 
 // TestScenarios replays the scripted scenarios headlessly; see scenarios.go.

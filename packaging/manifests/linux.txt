@@ -137,6 +137,7 @@ usr/share/licenses/kvit-notes/THIRD-PARTY-NOTICES.md
 usr/share/licenses/kvit-notes/appimage-runtime/LICENSE.LGPL2.1
 usr/share/licenses/kvit-notes/appimage-runtime/LICENSE.appimage-runtime
 usr/share/licenses/kvit-notes/fonts/DejaVu-Sans-Mono-LICENSE.txt
+usr/share/licenses/kvit-notes/fonts/Heroicons-LICENSE.txt
 usr/share/licenses/kvit-notes/fonts/Phosphor-LICENSE.txt
 usr/share/licenses/kvit-notes/fonts/Roboto-LICENSE.txt
 usr/share/licenses/kvit-notes/go/github.com/HugoSmits86/nativewebp/LICENSE

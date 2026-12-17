@@ -14,7 +14,7 @@ import (
 
 	"github.com/kvit-s/kvit-notes/links"
 	"github.com/kvit-s/kvit-notes/vault"
-	kvitui "github.com/kvit-s/kvit-ui"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/enums/align"
 )
