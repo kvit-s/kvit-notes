@@ -136,7 +136,7 @@ func appearanceSettings(ui *kvitui.UI) *unison.Panel {
 	size.Unit = "px"
 	size.Value = ui.Interface.FontSize()
 	size.OnChange = ui.Interface.SetFontSize
-	sizeNote := kvitui.NewLabel(ui, "This sizes the sidebar, note list, toolbar, menus and dialogs. The note's own text size is under Typography.")
+	sizeNote := kvitui.NewLabel(ui, "Applies to the sidebar, note list, toolbar, menus and dialogs. For notes, use Font size under Typography.")
 	sizeNote.Ink, sizeNote.Wrap = kvitui.InkTextSecondary, true
 
 	motion := kvitui.NewSegmented(ui, "Motion",
@@ -314,12 +314,12 @@ func joinOrigins(list []string) string {
 func vaultSettings(ui *kvitui.UI, v *vault.Vault, relayout func()) *unison.Panel {
 	where := kvitui.NewLabel(ui, fmt.Sprintf("Saved in this vault, in %s", ".kvit/settings.json"))
 	where.Ink = kvitui.InkTextSecondary
-	explain := kvitui.NewLabel(ui, "A website writes a picture as /images/a.png and keeps the file in its own folder, such as static/ in a Hugo site. Kvit reads a picture path that starts with / from this folder.")
+	explain := kvitui.NewLabel(ui, "A website writes a picture as /images/a.png and keeps the file in a folder such as static/ in a Hugo site.")
 	explain.Ink, explain.Wrap = kvitui.InkTextSecondary, true
 
 	site := kvitui.NewField(ui)
 	site.Label = "Folder that paths starting with / point to"
-	site.Placeholder = "The vault's own folder"
+	site.Placeholder = "The vault folder"
 	site.SetText(v.SiteFolder())
 	detected := ""
 	if v.Pictures.DetectedFrom != "" {
@@ -362,6 +362,6 @@ func vaultSettings(ui *kvitui.UI, v *vault.Vault, relayout func()) *unison.Panel
 		status.Text = "This vault cannot be written."
 	}
 	return kvitui.Column(ui, kvitui.SizeSpace, where, explain,
-		settingRow(ui, "Pictures", site, image),
+		settingRow(ui, site.Label, site), settingRow(ui, image.Label, image),
 		kvitui.Row(ui, kvitui.SizeSpaceSnug, save, reset), status)
 }

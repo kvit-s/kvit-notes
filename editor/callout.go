@@ -245,7 +245,7 @@ func (e *Editor) calloutColorItems(id int64) []kvitui.MenuItem {
 			e.changed()
 		}})
 	}
-	return append(items, kvitui.MenuItem{Separator: true}, kvitui.MenuItem{Text: "Type's own color", Disabled: current == "",
+	return append(items, kvitui.MenuItem{Separator: true}, kvitui.MenuItem{Text: "Default for this type", Disabled: current == "",
 		OnSelect: func() {
 			e.Doc.SetAttr([]int64{id}, "color", "")
 			e.changed()
