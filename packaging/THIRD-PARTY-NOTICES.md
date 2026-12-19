@@ -17,7 +17,7 @@ notices`; edit the manifest, not this file.
 ## Kvit UI (kvit-ui)
 
 - **Go module:** github.com/kvit-s/kvit-ui
-- **Version:** v0.0.0-20261217185531-576f8201474b
+- **Version:** v0.0.0-20261219232140-f807b27c5246
 - **License:** MPL-2.0 AND (Unlicense OR BSD-3-Clause)
 - **Origin:** https://github.com/kvit-s/kvit-ui (the Kvit component library, the same project as Kvit Notes). It includes a modified copy of go-text's fontscan package from go-text/typesetting v0.3.5, in kvitui/text/internal/fontscan, under go-text's licence (Unlicense OR BSD-3-Clause); the change is kvitui/text/internal/fontscan/face-loader.patch, described in kvitui/text/internal/fontscan/KVIT-PATCH.md
 - **Files:** compiled into the kvit-notes executable, with the stylesheet, scripts and page templates of its phone package (kvitui/phone/static, kvitui/phone/templates), which it wrote itself, and the busy pointer (kvitui/busypointer.svg), which is unison's arrow pointer (resources/images/cursor_arrow.svg, MPL-2.0) with a ring kvit-ui drew
@@ -59,9 +59,9 @@ notices`; edit the manifest, not this file.
 ## canvas
 
 - **Go module:** github.com/richardwilkes/canvas
-- **Version:** github.com/kvit-s/canvas v0.3.2-kvit.1
+- **Version:** github.com/kvit-s/canvas v0.3.2-kvit.3
 - **License:** MPL-2.0
-- **Origin:** https://github.com/kvit-s/canvas, which is release 0.3.2 of https://github.com/richardwilkes/canvas (its README describes it as a pure-Go reimplementation of Skia's rendering subsystems) plus one commit that frees graphics-card textures; go.mod's replace line takes it
+- **Origin:** https://github.com/kvit-s/canvas, which is release 0.3.2 of https://github.com/richardwilkes/canvas (its README describes it as a pure-Go reimplementation of Skia's rendering subsystems) plus three commits, one that frees graphics-card textures, one that puts only the characters a PDF uses into it and one that draws emoji held as pictures into a PDF; go.mod's replace line takes it
 - **Files:** compiled into the kvit-notes executable
 - **License text:** the module's LICENSE, shipped as go/github.com/richardwilkes/canvas/LICENSE
 - **Ships in:** windows, macos, linux

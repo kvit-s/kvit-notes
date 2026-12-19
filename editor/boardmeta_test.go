@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
+	"github.com/kvit-s/kvit-ui/kvitui/text"
 	"github.com/kvit-s/kvit-ui/kvitui/uitest"
 	"github.com/richardwilkes/toolbox/v2/geom"
 	"github.com/richardwilkes/unison"
@@ -61,6 +63,78 @@ func TestColumnDragMovesColumn(t *testing.T) {
 	s.Do(func() { order = e.BoardText(0) })
 	if !strings.HasPrefix(order, "Done:") {
 		t.Errorf("after dragging To do past Done: %q", order)
+	}
+}
+
+// A column's header shows its whole name, in a column as narrow as they get,
+// and its buttons only while the pointer is on it; the cards stay where they
+// are. A button acts once it has been drawn, and not before.
+func TestColumnHeaderButtonsShowUnderThePointer(t *testing.T) {
+	s, e := openEditor(t, "```kanban\n## Ready to review\n- [ ] A card\n## R&D ideas\n## c\n## d\n## e\n## f\n## g\n## h\n```\n")
+	buttons := []string{"left", "right", "add", "close"}
+	parts := func(col int) (shown int, name, card geom.Rect) {
+		s.Do(func() {
+			for _, part := range buttons {
+				if r := e.BoardPart(0, part, col, 0); r.Width > 0 {
+					shown++
+				}
+			}
+			name, card = e.BoardPart(0, "name", col, 0), e.BoardPart(0, "card", 0, 0)
+		})
+		return shown, name, card
+	}
+	var width, needs float32
+	s.Do(func() {
+		width = e.board(0).cols[0].r.Width
+		needs, _ = e.label("Ready to review", e.chrome(kvitui.RoleStrong, text.Bold, e.tok().TextPrimary)).Size()
+	})
+	if width != e.px(boardColMin) {
+		t.Fatalf("the columns are %v wide, want the narrowest, %v", width, e.px(boardColMin))
+	}
+	shown, name, before := parts(0)
+	if shown != 0 {
+		t.Errorf("%d buttons are shown with the pointer elsewhere", shown)
+	}
+	if name.Width < needs {
+		t.Errorf("the name has %v, and needs %v", name.Width, needs)
+	}
+
+	s.Screen.MouseMove(boardPoint(t, s, e, "name", 0, 0), mod.None)
+	shown, _, card := parts(0)
+	if other, _, _ := parts(1); shown != len(buttons) || other != 0 {
+		t.Errorf("with the pointer on the first header, %d of its buttons and %d of the next one's are shown", shown, other)
+	}
+	if card != before {
+		t.Errorf("the card moved from %v to %v", before, card)
+	}
+	right, closing := boardPoint(t, s, e, "right", 0, 0), boardPoint(t, s, e, "close", 0, 0)
+	s.Screen.MouseMove(boardPoint(t, s, e, "card", 0, 0), mod.None)
+	if shown, _, _ := parts(0); shown != 0 {
+		t.Errorf("%d buttons are shown with the pointer on a card", shown)
+	}
+
+	// A press that comes together with the pointer, as a finger's does,
+	// deletes nothing: it is a press on the header, which renames.
+	var deleted, renames bool
+	s.Do(func() {
+		at := e.PointFromRoot(closing)
+		e.updateBoardHover(at)
+		e.boardPress(0, at, false)
+		deleted = len(e.board(0).cols) != 8
+		renames = e.colDrag != nil
+		e.colDrag = nil
+	})
+	if deleted || !renames {
+		t.Errorf("a press on a button not drawn yet: deleted %v, pressed the header %v", deleted, renames)
+	}
+
+	s.Screen.MouseMove(right, mod.None)
+	s.Screen.Click(right)
+	s.Sync()
+	var order string
+	s.Do(func() { order = e.BoardText(0) })
+	if !strings.HasPrefix(order, "R&D ideas:") {
+		t.Errorf("the button moves the column right: %q", order)
 	}
 }
 

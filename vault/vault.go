@@ -32,8 +32,12 @@ type Vault struct {
 	// Pictures are where pictures are read from and saved.
 	Pictures PictureSettings
 	// IgnorePatterns are the patterns set for the vault in the app's
-	// settings, which the scan leaves out beside what .gitignore does.
+	// settings, which the scan leaves out beside what .gitignore does. They
+	// are set before Watch, which may read them beside the window.
 	IgnorePatterns []string
+	// RefuseWatch is for tests: why the system is taken to refuse to watch a
+	// folder, or nil to ask it. Set before Watch.
+	RefuseWatch func(dir string) error
 
 	lock *os.File
 	// baked holds the notes given a one-time .md.bak this session.

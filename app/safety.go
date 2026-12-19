@@ -8,6 +8,7 @@ package app
 
 import (
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/kvit-s/kvit-notes/editor"
@@ -75,14 +76,25 @@ func (w *Window) relayout() {
 	w.Win.MarkForRedraw()
 }
 
-// watch follows changes other programs make to the vault.
+// watch follows changes other programs make to the vault, and says so when
+// the system will not watch it, since they then take a moment to show.
 func (w *Window) watch() {
-	stop, err := w.Vault.Watch(func(paths []string) {
+	w.stopWatch = w.Vault.Watch(func(paths []string) {
 		unison.InvokeTask(func() { w.external(paths) })
+	}, func(why error) {
+		slog.Warn("the system will not watch the vault, so it is read every few seconds", "vault", w.Vault.Root, "error", why)
+		unison.InvokeTask(func() {
+			if w.Win.Window == nil || !w.Win.IsValid() {
+				return
+			}
+			said := "This vault cannot be watched, so other programs' changes take a few seconds to show"
+			if w.Vault.ReadOnly {
+				said = "This vault cannot be written or watched: it is open for reading only, and other programs' changes take a few seconds to show"
+			}
+			w.say(said)
+			unison.AnnounceForAccessibility(said)
+		})
 	})
-	if err == nil {
-		w.stopWatch = stop
-	}
 }
 
 // external brings the window up to date after other programs changed the

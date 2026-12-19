@@ -23,6 +23,12 @@ import (
 // file's path.
 func openLoose(t *testing.T) (*unison.HeadlessScreen, *noteWindow, string) {
 	t.Helper()
+	return openLooseIn(t, kvitui.SystemForm())
+}
+
+// openLooseIn is openLoose with the window in one of kvit-ui's forms.
+func openLooseIn(t *testing.T, form kvitui.Form) (*unison.HeadlessScreen, *noteWindow, string) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "Loose.md")
 	if err := os.WriteFile(path, []byte("Loose note\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -31,6 +37,7 @@ func openLoose(t *testing.T) (*unison.HeadlessScreen, *noteWindow, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ui.SetForm(form)
 	screen, err := unison.StartHeadless(unison.HeadlessConfig{Width: 1100, Height: 720})
 	if err != nil {
 		t.Fatal(err)

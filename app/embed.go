@@ -140,12 +140,16 @@ func (w *Window) editEmbed(id int64, current string) {
 	field.Label = "URL"
 	field.SetText(current)
 	d := kvitui.NewDialog(ui, "Edit Embed", settingRow(ui, "URL", field))
-	d.ConfirmText = "OK"
-	d.OnAccept = func() {
-		if u := editor.NormalizeEmbedURL(field.Text()); u != "" {
-			ed.SetEmbedURL(id, u)
+	d.ConfirmText = "Update URL"
+	acceptWhen(d, field, func(address string) string {
+		switch {
+		case address == "":
+			return "Enter the URL of the page"
+		case editor.NormalizeEmbedURL(address) == "":
+			return "Enter a web address, such as https://example.com"
 		}
-	}
+		return ""
+	}, func(address string) { ed.SetEmbedURL(id, editor.NormalizeEmbedURL(address)) })
 	d.Open(w.Win)
 	unison.InvokeTask(func() {
 		field.Focus()

@@ -12,8 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kvit-s/kvit-notes/editor"
+	"github.com/kvit-s/kvit-notes/internal/screenrules"
 	kvitui "github.com/kvit-s/kvit-ui/kvitui"
+	"github.com/richardwilkes/toolbox/v2/geom"
 	"github.com/richardwilkes/unison"
+	"github.com/richardwilkes/unison/accessibility"
 	"github.com/richardwilkes/unison/enums/mod"
 )
 
@@ -160,6 +164,7 @@ func TestMacMenuBar(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Cleanup(func() { s.do(func() { b.Win.AttemptClose() }) })
 	templates := func(w *Window) []string {
 		line := lineOf(barMenu(t, s, w, "File").Items, "New from template")
 		if line == nil {
@@ -439,5 +444,138 @@ func TestMacEditKeysReachTheEditor(t *testing.T) {
 	s.screen.Sync()
 	if got := text(); got != "The old fox" {
 		t.Errorf("Cmd+Z after the cut gives %q", got)
+	}
+}
+
+// The macOS form writes a menu's commands in title case, but the names a
+// person gave, of folders, templates, notes and a task board's columns, stay
+// as they wrote them.
+func TestMacMenusKeepNamesAsWritten(t *testing.T) {
+	s := openVaultOnMac(t, notes{
+		".kvit/templates/weekly plan.md": "# {{title}}\n",
+		"ideas/summer trip notes.md":     "One\n",
+		"journal/summer trip notes.md":   "Two\n",
+		"Board.md":                       "# Board\n\n```kanban\n## to do\n- [ ] A card\n## in review\n```\n",
+	})
+	s.do(func() {
+		s.w.prefs.setStrings("session.recentVaults", []string{"/home/me/my notes"})
+		s.w.openNote(s.w.Vault.Find("Board.md"))
+	})
+	// under is what the lines of a submenu say, of a menu's lines as shown.
+	under := func(items []kvitui.MenuItem, words string) []string {
+		t.Helper()
+		line := lineOf(items, words)
+		if line == nil {
+			t.Fatalf("no line %q among %q", words, lineTexts(items))
+		}
+		return lineTexts(line.Items)
+	}
+	// shown are the lines of the menu open in the window.
+	shown := func() []kvitui.MenuItem {
+		t.Helper()
+		var items []kvitui.MenuItem
+		s.do(func() {
+			if menus := s.w.Win.ShownMenus(); len(menus) > 0 {
+				items = menus[len(menus)-1].Items
+			}
+		})
+		if items == nil {
+			t.Fatal("no menu is open")
+		}
+		return items
+	}
+
+	file := barMenu(t, s, s.w, "File").Items
+	s.do(func() { file = s.w.ui.MenuLines(file, false) })
+	if got, want := under(file, "Open Recent"), []string{"/home/me/my notes"}; !slices.Equal(got, want) {
+		t.Errorf("Open Recent lists %q, want %q", got, want)
+	}
+	if got, want := under(file, "New From Template"), []string{"weekly plan"}; !slices.Equal(got, want) {
+		t.Errorf("New From Template lists %q, want %q", got, want)
+	}
+	s.do(func() { s.w.followLink(editor.LinkRef{Wiki: true, Target: "summer trip notes"}) })
+	if got, want := lineTexts(shown()), []string{"ideas/summer trip notes.md", "journal/summer trip notes.md"}; !slices.Equal(got, want) {
+		t.Errorf("the notes a link may mean are %q, want %q", got, want)
+	}
+	s.closePopups()
+	blockMenu("to do", func(e *editor.Editor, i int) geom.Point {
+		card := e.BoardPart(i, "card", 0, 0)
+		return geom.NewPoint(card.Center().X, card.Y+10)
+	})(s)
+	if got, want := under(shown(), "Move to Column"), []string{"in review"}; !slices.Equal(got, want) {
+		t.Errorf("a card moves to %q, want %q", got, want)
+	}
+}
+
+// Buttons that show a name a person gave, of a card's label or a task board's
+// column, keep it as they wrote it on both forms: the macOS form's title case
+// and the "&" that marks an access key are for the app's own words.
+func TestButtonsKeepNamesAsWritten(t *testing.T) {
+	for _, form := range screenrules.Forms {
+		t.Run(form.String()+" form", func(t *testing.T) {
+			root := t.TempDir()
+			writeNotes(t, root, notes{
+				"Board.md": "# Board\n\n```kanban\n## to do\n- [ ] A card\n- [ ] Another #docs #q&a\n## in review\n## R&D ideas\n```\n",
+			})
+			s := openVaultIn(t, root, form)
+			// check looks for names among the words of the buttons in a panel,
+			// and among the names a screen reader is told.
+			check := func(what string, in func() unison.Paneler, want ...string) {
+				t.Helper()
+				var say, told []string
+				var walk func(p *unison.Panel)
+				walk = func(p *unison.Panel) {
+					if b, ok := p.Self.(*kvitui.Button); ok {
+						say = append(say, b.Words())
+					}
+					for _, c := range p.Children() {
+						walk(c)
+					}
+				}
+				s.do(func() { walk(in().AsPanel()) })
+				for _, n := range s.screen.AccessibilityTree(s.w.Win.Window).Nodes {
+					if n.Actions.Has(accessibility.Press) {
+						told = append(told, n.Name)
+					}
+				}
+				for _, name := range want {
+					if !slices.Contains(say, name) {
+						t.Errorf("%s: the buttons say %q, want %q among them", what, say, name)
+					}
+					if !slices.Contains(told, name) {
+						t.Errorf("%s: no button is named %q to a screen reader", what, name)
+					}
+				}
+			}
+			popup := func() unison.Paneler {
+				popups := s.w.Win.Popups()
+				return popups[len(popups)-1].Panel
+			}
+
+			s.do(func() { s.w.openNote(s.w.Vault.Find("Board.md")) })
+			i := blockWith(s, "to do")
+			s.do(func() { s.w.Editor.BeginTagEdit(i, 0, 0) })
+			check("labels for a card", popup, "#docs", "#q&a")
+			s.closePopups()
+			s.do(func() { s.w.Editor.OpenCardDetails(i, 0, 0) })
+			check("columns a card can move to", popup, "in review", "R&D ideas")
+			s.closePopups()
+
+			// The recent searches are rows rather than buttons.
+			s.do(func() {
+				s.w.prefs.setStrings("search.recent", []string{"summer trip", "R&D plans"})
+				s.w.search.Focus()
+			})
+			var rows []string
+			for _, n := range s.screen.AccessibilityTree(s.w.Win.Window).Nodes {
+				if strings.HasPrefix(n.Description, "Search again for") {
+					rows = append(rows, n.Name)
+				}
+			}
+			slices.Sort(rows)
+			if want := []string{"R&D plans", "summer trip"}; !slices.Equal(rows, want) {
+				t.Errorf("the recent searches are %q to a screen reader, want %q", rows, want)
+			}
+		})
 	}
 }

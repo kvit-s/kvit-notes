@@ -85,11 +85,11 @@ func (w *Window) menuBarFile() []kvitui.MenuItem { return w.fileLines(false) }
 func (w *Window) fileLines(settings bool) []kvitui.MenuItem {
 	var recent []kvitui.MenuItem
 	for _, root := range w.prefs.strings("session.recentVaults") {
-		recent = append(recent, kvitui.MenuItem{Text: kvitui.PlainMenuText(root), OnSelect: func() { w.switchVault(root, false) }})
+		recent = append(recent, kvitui.MenuItem{Text: kvitui.PlainMenuText(root), Verbatim: true, OnSelect: func() { w.switchVault(root, false) }})
 	}
 	var templates []kvitui.MenuItem
 	for _, name := range w.Vault.TemplateNames() {
-		templates = append(templates, kvitui.MenuItem{Text: kvitui.PlainMenuText(name), OnSelect: func() { w.newFromTemplate(name) }})
+		templates = append(templates, kvitui.MenuItem{Text: kvitui.PlainMenuText(name), Verbatim: true, OnSelect: func() { w.newFromTemplate(name) }})
 	}
 	noVaultWrites := w.Vault.ReadOnly
 	lines := []kvitui.MenuItem{

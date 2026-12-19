@@ -32,6 +32,15 @@ func TestPathsOpenAsOnTheCommandLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(screen.Stop)
+	// A window closes the vault it shows as it closes. Windows deletes no
+	// folder with a vault still open in it.
+	t.Cleanup(func() {
+		screen.Do(func() {
+			for _, w := range unison.Windows() {
+				w.AttemptClose()
+			}
+		})
+	})
 	titles := func() []string {
 		var out []string
 		screen.Do(func() {

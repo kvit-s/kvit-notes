@@ -115,6 +115,7 @@ func (e *Editor) editCardField(i, col, index int, which string) {
 		return
 	}
 	card := board.Columns[col].Cards[index]
+	e.revealColumn(i, col)
 	var at geom.Rect
 	for _, c := range e.board(i).cards {
 		if c.col != col || c.index != index {
@@ -155,7 +156,7 @@ func (e *Editor) editCardField(i, col, index int, which string) {
 			return
 		}
 		hide()
-		hide = nil
+		hide, e.boardField = nil, nil
 		if m := e.math.menu; m != nil && m.track == track {
 			e.closeMathMenu()
 		}
@@ -230,8 +231,9 @@ func (e *Editor) editCardField(i, col, index int, which string) {
 		OnPressOutside: func() { done(true, "") },
 		Place: func(bounds geom.Rect, size geom.Size) geom.Rect {
 			r := w.Content().RectFromRoot(root)
-			return geom.NewRect(r.X, r.Y, max(r.Width, e.px(180)), size.Height)
+			return placeBoardField(bounds, r, e.px(180), size.Height)
 		}})
+	e.boardField = func() { done(true, "") }
 	unison.InvokeTask(func() { field.Focus(); edit.SelectAll() })
 }
 

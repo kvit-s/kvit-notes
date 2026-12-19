@@ -192,7 +192,11 @@ func (e *Editor) layOutGrid(t PipeTable, width, fill float32, stored []int, over
 			cells = append(cells, l)
 			projs = append(projs, p)
 		}
-		h += 2 * e.px(cellPadY)
+		// A whole number of pixels, so the rule under the row lies on one
+		// pixel rather than half on each of two, which looks paler. Lines
+		// of text are not whole with every font or line height: Windows'
+		// own font makes a row 34.7 pixels.
+		h = float32(math.Ceil(float64(h+2*e.px(cellPadY)) - 1e-3))
 		g.rowsH = append(g.rowsH, h)
 		g.cells = append(g.cells, cells)
 		g.projs = append(g.projs, projs)

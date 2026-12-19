@@ -56,13 +56,23 @@ func isRemoteURL(s string) bool {
 type imageCacheEntry struct {
 	drawable unison.Drawable
 	size     int
-	lastUse  time.Time
+	lastUse  uint64 // the cache's count of uses when it was last used
 }
 
 type imageCache struct {
 	mu      sync.Mutex
 	entries map[string]*imageCacheEntry
 	bytes   int
+	// uses counts the pictures added and asked for, which says which was
+	// used longest ago. The clock would not: on Windows it moves in steps,
+	// and pictures used within one step would look equally old.
+	uses uint64
+}
+
+// use counts one more use, and gives its number.
+func (c *imageCache) use() uint64 {
+	c.uses++
+	return c.uses
 }
 
 func (c *imageCache) get(key string) (unison.Drawable, bool) {
@@ -72,7 +82,7 @@ func (c *imageCache) get(key string) (unison.Drawable, bool) {
 	if !ok {
 		return nil, false
 	}
-	e.lastUse = time.Now()
+	e.lastUse = c.use()
 	return e.drawable, true
 }
 
@@ -85,13 +95,13 @@ func (c *imageCache) add(key string, d unison.Drawable, size int) {
 	if old, ok := c.entries[key]; ok {
 		c.bytes -= old.size
 	}
-	c.entries[key] = &imageCacheEntry{drawable: d, size: size, lastUse: time.Now()}
+	c.entries[key] = &imageCacheEntry{drawable: d, size: size, lastUse: c.use()}
 	c.bytes += size
 	for c.bytes > imageCacheBudget && len(c.entries) > 1 {
 		var oldest string
-		var at time.Time
+		var at uint64
 		for k, e := range c.entries {
-			if oldest == "" || e.lastUse.Before(at) {
+			if oldest == "" || e.lastUse < at {
 				oldest, at = k, e.lastUse
 			}
 		}

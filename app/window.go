@@ -71,12 +71,18 @@ type Window struct {
 	Vault  *vault.Vault
 	Editor *editor.Editor
 	search *kvitui.SearchField
-	recent *unison.Panel // recent searches under the field, while it is empty
-	scopes *ScopeList
-	list   *NoteList
-	tags   *TagStrip
-	status *kvitui.StatusBar
-	region *kvitui.Region
+	// recent is the list of recent searches under the search field, shown by
+	// recentPopup while the field is empty and has the keyboard, until Escape
+	// shuts it. hideRecent takes it away.
+	recent      *unison.Panel
+	recentPopup *kvitui.Popup
+	recentShut  bool
+	hideRecent  func()
+	scopes      *ScopeList
+	list        *NoteList
+	tags        *TagStrip
+	status      *kvitui.StatusBar
+	region      *kvitui.Region
 
 	toolbar  *Toolbar
 	body     *unison.Panel     // the toolbar over the panes
@@ -167,8 +173,8 @@ func Open(ui *kvitui.UI, v *vault.Vault) (*Window, error) {
 	w.search = kvitui.NewSearchField(ui)
 	w.search.Placeholder = "Search all notes"
 	w.search.OnChange = func(string) { w.refreshList(); w.syncRecent() }
-	w.recent = unison.NewPanel()
-	w.hookSearchEnter()
+	w.newRecent()
+	w.hookSearchKeys()
 	w.scopes = NewScopeList(ui)
 	w.scopes.OnChoose = func(s Scope) {
 		if w.scope.Kind == ScopeTrash && s.Kind != ScopeTrash && w.trashed != nil {
@@ -192,12 +198,11 @@ func Open(ui *kvitui.UI, v *vault.Vault) (*Window, error) {
 	hideSide := kvitui.NewIconButton(ui, "caret-double-left", "Hide the sidebar")
 	hideSide.OnClick = func() { w.showPane("panels.sidebarCollapsed", false) }
 	sideHead := headerRow(ui, notesLabel, newFolder, hideSide)
-	side := kvitui.Column(ui, kvitui.SizeSpaceSnug, sideHead, w.search, w.recent, w.scopes)
+	side := kvitui.Column(ui, kvitui.SizeSpaceSnug, sideHead, w.search, w.scopes)
 	sideHead.SetLayoutData(&unison.FlexLayoutData{HAlign: align.Fill, HGrab: true})
 	side.SetBorder(kvitui.Padding(ui, kvitui.SizeSpace))
 	w.scopes.SetLayoutData(&unison.FlexLayoutData{HAlign: align.Fill, VAlign: align.Fill, HGrab: true, VGrab: true})
 	w.search.SetLayoutData(&unison.FlexLayoutData{HAlign: align.Fill, HGrab: true})
-	w.recent.SetLayoutData(&unison.FlexLayoutData{HAlign: align.Fill, HGrab: true})
 	side.DrawCallback = ground(ui, side, func() kvitui.Ink { return kvitui.InkPanelBackground })
 
 	w.list = NewNoteList(ui)
@@ -375,6 +380,7 @@ func Open(ui *kvitui.UI, v *vault.Vault) (*Window, error) {
 		w.saveNow()
 		if w.stopWatch != nil {
 			w.stopWatch()
+			w.stopWatch = nil
 		}
 		_ = v.SaveState()
 		v.Close()
@@ -768,6 +774,8 @@ func (w *Window) arrange() {
 		w.Win.SetStatusBar(status)
 	}
 	w.Editor.Refresh()
+	// A sidebar shown again still has the caret in its search field.
+	w.syncRecent()
 	w.relayout()
 }
 

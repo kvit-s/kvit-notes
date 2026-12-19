@@ -9,19 +9,21 @@ package editor
 //
 // A page ends at the lowest place on it where the note may be cut: between
 // two rows, between two lines of a row's text (a paragraph, a list item, a
-// quote, a callout's body, a code block), or between two rows of a table's
-// grid, or inside a row of the grid between two lines of its cells, where
-// no cell's line is cut. Both pages draw the grid's rule at a cut through
-// a table, so the table is closed at the foot of one page and at the head
-// of the next, and the page below draws the table's header row again at its
-// top. Some cuts are made only when no other fits on the page: one after a
+// quote, a callout's body, a code block), between two rows of a table's
+// grid, inside a row of the grid between two lines of its cells, where no
+// cell's line is cut, or between two rows of a task board's columns
+// (boardprint.go). Both pages draw the grid's rule at a cut through a table,
+// so the table is closed at the foot of one page and at the head of the
+// next, and the page below draws the table's header row again at its top, as
+// it does the names of a board's columns at a cut through them. Some cuts are made only when no other fits on the page: one after a
 // heading, which would leave it at the foot of a page without what it
 // introduces; one that leaves a single line of a block's text or of a
 // table's cell on either side, or fewer lines than a drop cap spans; one
-// inside a heading; and one after a table's header row, which would leave
-// the header without a row under it. Only a single line taller than a
-// whole page, a table's header row, or a row drawn whole such as a picture
-// or a diagram, is cut where the page ends.
+// inside a heading; one inside a row of a task board's columns; and one
+// after a table's header row, which would leave the header without a row
+// under it. Only a single line taller than a whole page, a table's header
+// row, or a row drawn whole such as a picture or a diagram, is cut where
+// the page ends.
 
 import (
 	"slices"
@@ -46,13 +48,23 @@ type pageCut struct {
 	// the cut, end where that page ends, at most its height below its top,
 	// and start where what the page below holds starts.
 	fit, end, start float32
-	// avoid is a cut made only when no other fits on the page.
-	avoid bool
-	// head is the height of the header row of the table the cut is inside,
-	// which the page below draws again above what it holds, and table that
-	// table's block id; head is 0 for a cut outside a table's rows.
+	// avoid is a cut made only when no other fits on the page, and card one
+	// of those through a task board's card, made only when no other of them
+	// fits either.
+	avoid, card bool
+	// head is the height of what the page below draws again above what it
+	// holds: the header row of the table the cut is inside, or the names of
+	// the task board's columns it goes through. block is that table's or
+	// board's block id; head is 0 for any other cut.
 	head  float32
-	table int64
+	block int64
+}
+
+// pageHead is what a page draws again at its top: the header row of a table
+// or the column names of a task board, the block's id and the height.
+type pageHead struct {
+	block  int64
+	height float32
 }
 
 // Paginate lays the note out at a width and cuts it into pages of a height.
@@ -66,7 +78,7 @@ func (e *Editor) Paginate(width, height float32) []Page {
 	e.Doc.Focused = false
 	e.measureAt(width)
 	if e.pageHeads == nil || e.headsWidth != e.laidWidth {
-		e.pageHeads, e.headsWidth = map[Page]int64{}, e.laidWidth
+		e.pageHeads, e.headsWidth = map[Page]pageHead{}, e.laidWidth
 	}
 	total := e.total()
 	if height <= 0 {
@@ -76,12 +88,12 @@ func (e *Editor) Paginate(width, height float32) []Page {
 	cuts := e.pageCuts()
 	var pages []Page
 	// from is the page's top, and at where what it holds starts: below
-	// the header row it draws again, or at from.
+	// the head it draws again, or at from.
 	from, at := float32(0), float32(0)
-	var table int64
+	var block int64
 	add := func(p Page) {
 		if at > from {
-			e.pageHeads[p] = table
+			e.pageHeads[p] = pageHead{block, at - from}
 		}
 		pages = append(pages, p)
 	}
@@ -91,15 +103,22 @@ func (e *Editor) Paginate(width, height float32) []Page {
 		for next < len(cuts) && cuts[next].start <= at {
 			next++
 		}
-		best, last := -1, -1
+		best, avoid, card := -1, -1, -1
 		for k := next; k < len(cuts) && cuts[k].fit <= limit; k++ {
-			last = k
-			if !cuts[k].avoid {
+			switch {
+			case cuts[k].card:
+				card = k
+			case cuts[k].avoid:
+				avoid = k
+			default:
 				best = k
 			}
 		}
 		if best < 0 {
-			best = last
+			best = avoid
+		}
+		if best < 0 {
+			best = card
 		}
 		if best < 0 {
 			// What starts the page and is taller than a page is cut where
@@ -112,7 +131,7 @@ func (e *Editor) Paginate(width, height float32) []Page {
 		add(Page{from, min(c.end, limit)})
 		from, at = c.start, c.start
 		if c.head > 0 && c.head <= height/4 {
-			from, table = c.start-c.head, c.table
+			from, block = c.start-c.head, c.block
 		}
 	}
 	if len(e.tops) == 0 || total > from {
@@ -137,15 +156,18 @@ func (e *Editor) pageCuts() []pageCut {
 }
 
 // rowCuts gives where row i may be cut inside it, top to bottom: a table's
-// as gridCuts gives, and in a row of text, at the top of each line but the
-// first. A row drawn as a whole, such as a picture, a diagram, an equation,
-// a task board or a folded callout, has none.
+// as gridCuts gives, a task board's as boardCuts gives, and in a row of text,
+// at the top of each line but the first. A row drawn as a whole, such as a
+// picture, a diagram, an equation or a folded callout, has none.
 func (e *Editor) rowCuts(i int) []pageCut {
 	b := &e.Doc.Blocks[i]
 	if g, ok := e.tableShowsGrid(i); ok {
 		return e.gridCuts(i, g)
 	}
-	if b.Kind == Divider || e.tocShows(i) || e.boardShows(i) || e.queryShows(i) ||
+	if e.boardShows(i) {
+		return e.boardCuts(i)
+	}
+	if b.Kind == Divider || e.tocShows(i) || e.queryShows(i) ||
 		(b.Kind == Callout && !e.calloutOpen(b)) {
 		return nil
 	}
@@ -191,13 +213,13 @@ func (e *Editor) gridCuts(i int, g *grid) []pageCut {
 		}
 		// The cut after the header row leaves it alone.
 		cuts = append(cuts, pageCut{fit: y + rule, end: y + rule, start: y, avoid: r == 1,
-			head: g.rowsH[0], table: id})
+			head: g.rowsH[0], block: id})
 		for _, at := range cellCuts(g.cells[r]) {
 			cut := y + pad + at.y
 			// One leaving fewer than two lines of a cell on either side is
 			// made only when no other fits.
 			cuts = append(cuts, pageCut{fit: cut + rule, end: cut + rule, start: cut,
-				avoid: at.above < 2 || at.below < 2, head: g.rowsH[0], table: id})
+				avoid: at.above < 2 || at.below < 2, head: g.rowsH[0], block: id})
 		}
 		y += h
 	}
@@ -254,23 +276,27 @@ func cellCuts(cells []*text.Layout) []cellCut {
 }
 
 // DrawPage draws one page's part of the note with its top at the canvas's
-// origin, under the header row of the table it starts inside when Paginate
-// gave it one.
+// origin, under the header row of the table, or the names of the task board's
+// columns, it starts inside when Paginate gave it them.
 func (e *Editor) DrawPage(gc *unison.Canvas, p Page) {
 	gc.Save()
 	defer gc.Restore()
 	gc.ClipRect(geom.NewRect(0, 0, e.width(), p.To-p.From), pathop.Intersect, true)
 	at := p.From
-	if i, g, ok := e.pageHead(p); ok {
-		// The header row with its top at the page's top, and what the page
-		// holds below it.
+	if i, head, ok := e.headOf(p); ok {
+		// The head with its top at the page's top, and what the page holds
+		// below it.
+		at += head
 		gc.Save()
-		gc.ClipRect(geom.NewRect(0, 0, e.width(), g.rowsH[0]), pathop.Intersect, true)
-		gc.Translate(geom.NewPoint(0, -e.gridOrigin(i).Y))
-		e.drawGrid(gc, i, g)
+		gc.ClipRect(geom.NewRect(0, 0, e.width(), head), pathop.Intersect, true)
+		if g, ok := e.tableShowsGrid(i); ok {
+			gc.Translate(geom.NewPoint(0, -e.gridOrigin(i).Y))
+			e.drawGrid(gc, i, g)
+		} else {
+			e.drawColumnNames(gc, i, at)
+		}
 		gc.Restore()
-		at += g.rowsH[0]
-		gc.ClipRect(geom.NewRect(0, g.rowsH[0], e.width(), p.To-at), pathop.Intersect, true)
+		gc.ClipRect(geom.NewRect(0, head, e.width(), p.To-at), pathop.Intersect, true)
 	}
 	gc.Translate(geom.NewPoint(0, -p.From))
 	for i := range e.tops {
@@ -285,19 +311,19 @@ func (e *Editor) DrawPage(gc *unison.Canvas, p Page) {
 	}
 }
 
-// pageHead is the table whose header row page p draws again at its top,
-// when Paginate gave it one at the width the note is laid out at.
-func (e *Editor) pageHead(p Page) (int, *grid, bool) {
-	id, ok := e.pageHeads[p]
+// headOf is the table or the task board whose header row or column names
+// page p draws again at its top, and their height, when Paginate gave it them
+// at the width the note is laid out at.
+func (e *Editor) headOf(p Page) (i int, height float32, ok bool) {
+	head, ok := e.pageHeads[p]
 	if !ok || e.headsWidth != e.laidWidth {
-		return 0, nil, false
+		return 0, 0, false
 	}
-	i := e.Doc.Index(id)
-	if i < 0 {
-		return 0, nil, false
+	if i = e.Doc.Index(head.block); i < 0 {
+		return 0, 0, false
 	}
-	g, ok := e.tableShowsGrid(i)
-	return i, g, ok
+	_, table := e.tableShowsGrid(i)
+	return i, head.height, table || e.boardShows(i)
 }
 
 // drawGridCut draws the rule a table's grid has between two rows across it

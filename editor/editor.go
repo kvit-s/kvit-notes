@@ -12,6 +12,7 @@ package editor
 
 import (
 	"github.com/kvit-s/kvit-notes/query"
+	"maps"
 	"math"
 	"sync/atomic"
 	"time"
@@ -63,21 +64,32 @@ type Editor struct {
 	cardDrag   *cardDrag     // a card pressed on a board, until let go
 	colDrag    *colDragState // a column header pressed for dragging, until let go
 	// boardHover is the card under the pointer, for its add-tag and due
-	// affordances; -1 when none. The layout shows them on that card only.
-	boardHoverID  int64
-	boardHoverCol int
-	boardHoverIdx int
-	tagEdit       *tagEditState // a card's chip row taking a label
-	duePick       *duePickState // a card's date picker, open or nil
+	// affordances, or the column whose header is under it, for its buttons,
+	// with boardHoverIdx -1; both -1 when none. The layout shows them there
+	// only. boardHeadDrawn is whether the header's buttons have been drawn
+	// since the pointer came to it.
+	boardHoverID   int64
+	boardHoverCol  int
+	boardHoverIdx  int
+	boardHeadDrawn bool
+	// boardScroll is each wide board's scroll offset by block id.
+	// boardScrolling is whether a step of a board scrolling under a drag is
+	// due, and boardField closes the field open over a board, keeping what
+	// was typed (boardscroll.go).
+	boardScroll    map[int64]float32
+	boardScrolling bool
+	boardField     func()
+	tagEdit        *tagEditState // a card's chip row taking a label
+	duePick        *duePickState // a card's date picker, open or nil
 	// marks are the find bar's matches by block, drawn behind the text.
 	marks map[int64][]Mark
 	// Printing lays the note out for pages: no gutter, no side margins, and
 	// none of the controls a reader presses on screen.
 	Printing bool
-	// pageHeads are the pages Paginate gave that start inside a table's
-	// grid, each with the table's block id, whose header row DrawPage draws
+	// pageHeads are the pages Paginate gave that start inside a table's grid
+	// or a task board's columns, whose header row or names DrawPage draws
 	// again at the page's top; headsWidth is the width they were laid out at.
-	pageHeads  map[Page]int64
+	pageHeads  map[Page]pageHead
 	headsWidth float32
 	// LineNumbers numbers the lines of code blocks (View, Code line numbers).
 	LineNumbers bool
@@ -232,7 +244,7 @@ type cachedLayout struct {
 func New(ui *kvitui.UI, doc *Doc) *Editor {
 	e := &Editor{ui: ui, Doc: doc, Placeholder: "Type something…", layouts: map[int64]cachedLayout{},
 		blockSel: map[int64]bool{}, pictures: map[string]picture{}, grids: map[int64]cachedGrid{}, tableHold: map[int64]bool{}, tocHover: -1, queryHover: -1,
-		codeScroll: map[int64]float32{}, gapArmed: -1, gapHover: -1, dropIndex: -1, boardHoverCol: -1, boardHoverIdx: -1}
+		codeScroll: map[int64]float32{}, boardScroll: map[int64]float32{}, gapArmed: -1, gapHover: -1, dropIndex: -1, boardHoverCol: -1, boardHoverIdx: -1}
 	e.Self = e
 	// Ctrl+E is inline code here. kvit-ui sends that key to a window's
 	// search field unless the control with the keyboard keeps it.
@@ -275,6 +287,7 @@ func (e *Editor) SetDoc(doc *Doc) {
 	clear(e.grids)
 	clear(e.diagrams)
 	clear(e.codeScroll)
+	clear(e.boardScroll)
 	e.changed()
 }
 
@@ -691,16 +704,14 @@ func (e *Editor) measure() {
 		}
 	}
 	// Forget the horizontal scroll of blocks that are gone.
-	if len(e.codeScroll) > 0 {
+	if len(e.codeScroll)+len(e.boardScroll) > 0 {
 		live := make(map[int64]bool, n)
 		for _, b := range d.Blocks {
 			live[b.ID] = true
 		}
-		for id := range e.codeScroll {
-			if !live[id] {
-				delete(e.codeScroll, id)
-			}
-		}
+		gone := func(id int64, _ float32) bool { return !live[id] }
+		maps.DeleteFunc(e.codeScroll, gone)
+		maps.DeleteFunc(e.boardScroll, gone)
 	}
 	e.afterMeasure()
 }

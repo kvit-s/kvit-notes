@@ -6,7 +6,9 @@ import (
 	"image/color"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -42,8 +44,11 @@ func openVault(t *testing.T, n notes) *session {
 }
 
 // writeNotes writes notes into a folder; a path ending in / is a folder.
+// The notes get one time between them: lists put the note changed last
+// first, and a map gives its notes in another order on each run.
 func writeNotes(t *testing.T, root string, n notes) {
 	t.Helper()
+	now := time.Now()
 	for rel, text := range n {
 		p := filepath.Join(root, filepath.FromSlash(rel))
 		if strings.HasSuffix(rel, "/") {
@@ -58,7 +63,32 @@ func writeNotes(t *testing.T, root string, n notes) {
 		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.Chtimes(p, now, now); err != nil {
+			t.Fatal(err)
+		}
 	}
+}
+
+// refuseWrites keeps the test from writing into a folder until the test
+// ends. Windows has no folder permission os.Chmod could take away, so its
+// own program denies everyone there the making of files and folders.
+func refuseWrites(t *testing.T, root string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		const everyone = "*S-1-1-0"
+		if out, err := exec.Command("icacls", root, "/deny", everyone+":(WD,AD)").CombinedOutput(); err != nil {
+			t.Fatalf("icacls: %v: %s", err, out)
+		}
+		t.Cleanup(func() { _ = exec.Command("icacls", root, "/remove:d", everyone).Run() })
+		return
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root can write anywhere")
+	}
+	if err := os.Chmod(root, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
 }
 
 // openVaultAt opens a vault folder in a window on a headless screen.
@@ -77,13 +107,19 @@ func openVaultIn(t *testing.T, root string, form kvitui.Form) *session {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return openIn(t, v, form)
+}
+
+// openIn shows a vault that is open in a window, as openVaultIn does.
+func openIn(t *testing.T, v *vault.Vault, form kvitui.Form) *session {
+	t.Helper()
 	ui, err := kvitui.New(kvitui.Options{IgnoreDesktop: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ui.SetForm(form)
 	ui.Theme.SetReducedMotion(true)
-	s := &session{t: t, root: root}
+	s := &session{t: t, root: v.Root}
 	var openErr error
 	s.screen, err = unison.StartHeadless(unison.HeadlessConfig{Width: 1100, Height: 720},
 		unison.StartupFinishedCallback(func() {
@@ -98,6 +134,12 @@ func openVaultIn(t *testing.T, root string, form kvitui.Form) *session {
 	}
 	t.Cleanup(func() {
 		s.screen.Stop()
+		// Stopping the screen closes no window, and a watcher left open
+		// counts against the 128 that Linux gives a user: past them the
+		// later tests' windows would not notice another program's changes.
+		if s.w != nil && s.w.stopWatch != nil {
+			s.w.stopWatch()
+		}
 		v.Close()
 	})
 	if openErr != nil {

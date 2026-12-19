@@ -10,12 +10,70 @@ and this project adheres to
 
 ### Fixed
 
+- The last six searches are listed under the search field while it is empty
+  and has the caret. The list was there before but never drawn. Down moves
+  into it, Enter or a click searches again, and Escape closes it.
+- A task board's columns show their whole names where they were cut to a
+  letter or two in a narrow window. A column's buttons, to move it, add a card
+  and delete it, are shown while the pointer is on its heading.
+- A task board wider than the note scrolls sideways, where its last columns
+  were cut off and could not be reached. Use the scrollbar under the columns,
+  a sideways scroll, or Shift and the wheel; a card or a column dragged to
+  the side of the board scrolls it too.
+- A PDF has every column of a task board, where those that did not fit across
+  the page were left out: they go in further rows below. A page ends between
+  two rows of columns, or between cards when a row is taller than a page, and
+  no longer cuts through a card's text. The next page then has the names of
+  the columns that go on at its top.
+- The lines between a table's rows are as dark as the lines round it. They
+  were paler on Windows, and elsewhere with some text sizes and line heights,
+  where a row's height was not a whole number of pixels.
+- Code in a PDF made on Windows can be searched, selected and copied. It was
+  drawn as shapes, because Windows' own code font, Cascadia Mono, is of a
+  kind the PDF writer cannot put into the file, so code is now in Consolas.
+- A PDF is far smaller. It holds only the characters it uses, where it held
+  the whole of every font: about 0.5 MB for each of the text's fonts, and on
+  Windows 7 MB or more for one emoji, or for the mark of a done card, a due
+  date, or a Success, Error, Tip or Note callout.
+- A PDF made on Linux shows emoji, in colour. It left a gap for each, and for
+  signs such as ↔ and ⚠ that Linux draws as emoji. They are pictures in the
+  PDF, so they cannot be searched or copied as text.
+- On Linux, a space after an emoji is as wide as any other, in the window and
+  in a PDF. It was as wide as the emoji.
+- A PDF uses the code font chosen in the settings. It always had the system's
+  own.
+- The dialogs that import files, insert or change a link, and change a web
+  page card's address have a button that says what it does, such as Import or
+  Update link, in place of OK. The import question names the files, folders
+  and clashing names in plain words.
+- The dialogs for a link and for a web page card's address stay open when the
+  URL is missing, or is no web address for the card, and say so under the
+  field, where they closed without doing anything.
+- Remove link in the link dialog removes the link after its URL was changed in
+  the dialog. It kept the link, with the changed URL.
+- Changes other programs make to a vault are noticed when the system refuses
+  to watch its folders, as Linux does once all programs together use up its
+  watchers. Kvit Notes then reads the vault every few seconds, and says so in
+  the status line. Before, it noticed none of them and did not say.
+- Changes are also noticed in folders that arrive inside another, as when a
+  folder tree is copied into a vault that is open.
+- In a vault that cannot be written, the greyed-out Save and Reset buttons of
+  its settings say why when the pointer is on them, and to a screen reader.
+- On Windows, a note with more pictures than are kept in memory (64 MB) drops
+  the one shown longest ago to make room. It could drop any of them, even the
+  one just loaded, and then had to load that again.
+- A click at the top of a task board no longer presses the language and Copy
+  buttons of a code block, which were there without being shown.
+- Names you gave keep their capitals on a Mac: folders, templates, notes and
+  board columns in menus, and the buttons for a card's labels and for the
+  columns it can move to. Those buttons also keep an "&" in a name, which
+  they dropped on every system.
 - Memory no longer grows without limit while a window shows a diagram with
   dashed or curved lines, or as more and more pictures are shown. When a
   window was drawn with the graphics card, the drawing library, canvas
   0.3.2, never freed the textures it made for them. Kvit Notes is now built
   with a copy of that release that frees them (`github.com/kvit-s/canvas`,
-  v0.3.2-kvit.1).
+  v0.3.2-kvit.3).
 - The downloads now include the MIT licence of Heroicons, whose
   inbox-arrow-down symbol kvit-ui redrew for its icon font
   (`fonts/Heroicons-LICENSE.txt` in the licences folder).

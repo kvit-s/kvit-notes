@@ -359,7 +359,8 @@ func vaultSettings(ui *kvitui.UI, v *vault.Vault, relayout func()) *unison.Panel
 		for _, c := range []interface{ SetEnabled(bool) }{site, image, save, reset} {
 			c.SetEnabled(false)
 		}
-		status.Text = "This vault cannot be written."
+		const why = "This vault cannot be written, so its settings cannot be changed"
+		status.Text, save.Explanation, reset.Explanation = why, why, why
 	}
 	return kvitui.Column(ui, kvitui.SizeSpace, where, explain,
 		settingRow(ui, site.Label, site), settingRow(ui, image.Label, image),

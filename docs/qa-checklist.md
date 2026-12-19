@@ -381,11 +381,11 @@ headings, the coloured code, the table, the task board and the pictures
 (held inside the file). Its math and its diagram are drawn by MathJax and
 mermaid.js, which the page loads from `cdn.jsdelivr.net`: with the browser
 online they show typeset and drawn, and offline as TeX and diagram source.
-The PDF has A4 pages in the light theme, whatever the
-window's theme, with text that can be selected. Then **File**, **Import…**,
-**Choose files**, pick `kvit-qa/Sample.md`, and confirm. *Expect:* a summary
-"Import 1 file(s) into the top level." and, after confirming, "Sample" in
-the note list.
+The PDF has A4 pages in the light theme, whatever the window's theme, with
+text and code that can be selected. Then **File**, **Import…**, **Choose
+files**, pick `kvit-qa/Sample.md`, and press **Import**. *Expect:* the
+question "Import 1 file into the top level?" before that, and "Sample" in the
+note list after it.
 
 **F-11. Earlier versions, trash and lock.** Open "Welcome" and click the
 clock button at the top right of the note ("Earlier versions of this

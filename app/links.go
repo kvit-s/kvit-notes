@@ -59,7 +59,7 @@ func (w *Window) followLink(ref editor.LinkRef) {
 	case links.Ambiguous:
 		var items []kvitui.MenuItem
 		for _, p := range res.Candidates {
-			items = append(items, kvitui.MenuItem{Text: kvitui.PlainMenuText(p), OnSelect: func() { w.openAtHeading(p, l.Heading) }})
+			items = append(items, kvitui.MenuItem{Text: kvitui.PlainMenuText(p), Verbatim: true, OnSelect: func() { w.openAtHeading(p, l.Heading) }})
 		}
 		at := geom.NewRect(0, 0, 0, 0)
 		if r, ok := w.Editor.CaretRect(); ok {
@@ -232,9 +232,9 @@ func (w *Window) openLinkDialog() {
 		}
 		parts = append(parts, settingRow(ui, "Or link to a heading", pick))
 	}
-	title := "Insert Link"
+	title, confirm := "Insert Link", "Insert link"
 	if editing {
-		title = "Edit Link"
+		title, confirm = "Edit Link", "Update link"
 	}
 	var dlg *kvitui.Dialog
 	// write splices a replacement in where the link was, unless the note
@@ -249,28 +249,34 @@ func (w *Window) openLinkDialog() {
 	if editing {
 		remove := kvitui.NewButton(ui, "Remove link")
 		remove.OnClick = func() {
-			dlg.Accept()
-			dlg.OnAccept = nil
+			// Closed rather than accepted, which would write what the
+			// fields hold first.
+			dlg.Close()
 			write(text, start+len([]rune(text)))
 		}
 		remove.SetLayoutData(&unison.FlexLayoutData{HAlign: align.Start})
 		parts = append(parts, remove)
 	}
 	dlg = kvitui.NewDialog(ui, title, parts...)
-	dlg.ConfirmText = "OK"
-	onAccept := func() {
-		t, a := strings.TrimSpace(textField.Text()), strings.TrimSpace(addr.Text())
-		if a == "" {
-			return
+	dlg.ConfirmText = confirm
+	missing := "Enter the URL the link goes to"
+	if editing {
+		missing += ", or remove the link"
+	}
+	acceptWhen(dlg, addr, func(address string) string {
+		if address == "" {
+			return missing
 		}
+		return ""
+	}, func(a string) {
+		t := strings.TrimSpace(textField.Text())
 		if t == "" {
 			t = a
 		}
 		t = strings.NewReplacer("[", `\[`, "]", `\]`).Replace(t)
 		link := "[" + t + "](" + strings.ReplaceAll(a, " ", "%20") + ")"
 		write(link, start+len([]rune(link)))
-	}
-	dlg.OnAccept = func() { onAccept() }
+	})
 	for _, f := range []*kvitui.Field{textField, addr} {
 		edit := f.Edit()
 		keys := edit.KeyDownCallback
@@ -284,6 +290,40 @@ func (w *Window) openLinkDialog() {
 	}
 	dlg.Open(w.Win)
 	unison.InvokeTask(func() { addr.Focus() })
+}
+
+// acceptWhen has a dialog ask for something a field must hold. Confirming it
+// asks problem what is wrong with the field's text, its spaces at either end
+// taken off: with an answer the dialog stays open, the field says it and has
+// the keyboard, until the text is changed; with "" the dialog closes and act
+// gets the text.
+func acceptWhen(d *kvitui.Dialog, field *kvitui.Field, problem func(text string) string, act func(text string)) {
+	field.Required = true
+	say := func(what string) {
+		if field.Error != what {
+			field.Error = what
+			field.MarkForLayoutRecursivelyUpward()
+			field.MarkForRedraw()
+		}
+	}
+	change := field.OnChange
+	field.OnChange = func(text string) {
+		say("")
+		if change != nil {
+			change(text)
+		}
+	}
+	d.ConfirmKeepsOpen = true
+	d.OnAccept = func() {
+		text := strings.TrimSpace(field.Text())
+		if what := problem(text); what != "" {
+			say(what)
+			field.Focus()
+			return
+		}
+		d.Close()
+		act(text)
+	}
 }
 
 // completeLink is what typing after "[[" offers: the notes ranked by how

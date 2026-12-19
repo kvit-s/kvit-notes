@@ -95,7 +95,7 @@ func TestPictureFolders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer v.Close()
+	defer func() { v.Close() }()
 	if v.SiteFolder() != "static" || v.ImageFolder() != "static/images" || v.Pictures.DetectedFrom != "hugo.toml" {
 		t.Errorf("a Hugo site: site %q images %q from %q", v.SiteFolder(), v.ImageFolder(), v.Pictures.DetectedFrom)
 	}

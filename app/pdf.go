@@ -2,14 +2,19 @@ package app
 
 // PDF export: the note drawn onto A4 pages by the editor itself, in the light
 // theme whatever the window's, through unison's PDF writer. The text keeps
-// its fonts and stays selectable in the PDF.
+// its fonts and stays selectable in the PDF, except in a font the writer
+// draws as shapes: one file holding every weight (a variable font), or one
+// with PostScript outlines.
 
 import (
 	"errors"
+	"runtime"
 	"slices"
+	"strings"
 
 	"github.com/kvit-s/kvit-notes/editor"
 	kvitui "github.com/kvit-s/kvit-ui/kvitui"
+	"github.com/kvit-s/kvit-ui/kvitui/text"
 	"github.com/richardwilkes/canvas/pdf"
 	"github.com/richardwilkes/canvas/stream"
 	"github.com/richardwilkes/toolbox/v2/geom"
@@ -39,6 +44,17 @@ func (p *pdfPages) DrawPage(gc *unison.Canvas, n int) error {
 	return nil
 }
 
+// pdfCodeFont is the font code has in a PDF: the one chosen in the settings,
+// or the system's own. Windows' own is Cascadia Mono, a variable font, whose
+// text nobody could search or copy in the PDF, so Consolas, which every
+// Windows has, takes its place there.
+func pdfCodeFont(chosen string) string {
+	if runtime.GOOS == "windows" && (chosen == "" || strings.EqualFold(chosen, text.Monospace)) {
+		return "Consolas, Cascadia Mono"
+	}
+	return chosen
+}
+
 // writePDF writes blocks to a PDF file at path. The pages' interface is
 // detached, so making it and giving it the window's type leave the
 // windows' theme in unison alone, and it draws with the window's fonts
@@ -50,6 +66,7 @@ func (w *Window) writePDF(blocks []editor.Block, title, path string) error {
 	}
 	ui.Typography.SetBaseSize(w.ui.Typography.BaseSize())
 	ui.Typography.SetFontFamily(w.ui.Typography.FontFamily())
+	ui.Typography.SetMonoFamily(pdfCodeFont(w.ui.Typography.MonoFamily()))
 	doc := editor.NewDoc(slices.Clone(blocks))
 	doc.ReadOnly = true
 	ed := editor.New(ui, doc)

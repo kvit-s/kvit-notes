@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kvit-s/kvit-notes/editor"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 	"github.com/richardwilkes/toolbox/v2/geom"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/enums/mod"
@@ -45,7 +46,7 @@ func runBench(docs string) error {
 	}
 	// The first 1,237 blocks, so every run times the same note.
 	blocks = blocks[:min(len(blocks), 1237)]
-	dr, err := startDriver("", "", storyWidth, storyHeight)
+	dr, err := startDriver("", "", kvitui.SystemForm(), storyWidth, storyHeight)
 	if err != nil {
 		return err
 	}

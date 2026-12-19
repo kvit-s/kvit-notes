@@ -586,9 +586,9 @@ func (e *Editor) partAt(where geom.Point) (int, gutterPart) {
 	switch {
 	case b.Kind == Todo && where.In(e.checkBox(i)):
 		return i, partCheck
-	case b.Kind == Code && where.In(e.copyButton(i)):
+	case b.Kind == Code && !e.boardShows(i) && where.In(e.copyButton(i)):
 		return i, partCopy
-	case b.Kind == Code && !e.tocShows(i) && where.In(e.languageButton(i)):
+	case b.Kind == Code && !e.tocShows(i) && !e.boardShows(i) && where.In(e.languageButton(i)):
 		return i, partLanguage
 	case (b.Kind == Code || b.Kind == Raw || b.Kind == Table) && e.codeBarAt(i, where):
 		return i, partCodeBar

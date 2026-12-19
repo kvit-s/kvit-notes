@@ -142,13 +142,22 @@ func (w *Window) commitRecentSearch(query string) {
 	w.syncRecent()
 }
 
-// hookSearchEnter remembers a search when Enter runs it.
-func (w *Window) hookSearchEnter() {
+// hookSearchKeys adds to the search field's keys: Enter remembers the search,
+// Down goes to the recent searches and Escape closes them.
+func (w *Window) hookSearchKeys() {
 	edit := w.search.Edit()
 	prev := edit.KeyDownCallback
 	edit.KeyDownCallback = func(key unison.KeyCode, mods mod.Modifiers, repeat bool) bool {
-		if (key == unison.KeyReturn || key == unison.KeyNumPadEnter) && strings.TrimSpace(w.search.Text()) != "" {
+		switch {
+		case (key == unison.KeyReturn || key == unison.KeyNumPadEnter) && strings.TrimSpace(w.search.Text()) != "":
 			w.commitRecentSearch(w.search.Text())
+		case key == unison.KeyDown && w.recentOpen():
+			w.recentRow(0).Focus()
+			return true
+		case key == unison.KeyEscape && w.recentOpen():
+			w.recentShut = true
+			w.syncRecent()
+			return true
 		}
 		if prev != nil {
 			return prev(key, mods, repeat)
@@ -157,28 +166,121 @@ func (w *Window) hookSearchEnter() {
 	}
 }
 
-// syncRecent shows the recent searches under the field while it is empty,
-// each running its search again on click.
+// newRecent makes the list of recent searches that syncRecent shows.
+func (w *Window) newRecent() {
+	ui := w.ui
+	w.recent = kvitui.Column(ui, kvitui.Px(0))
+	w.recent.SetBorder(kvitui.Padding(ui, kvitui.SizeSpaceSnug))
+	w.recent.DrawCallback = func(gc *unison.Canvas, _ geom.Rect) {
+		kvitui.DrawSurface(gc, ui, w.recent.ContentRect(true), nil)
+	}
+	w.recent.Accessibility.Role = role.List
+	w.recent.Accessibility.Name = "Recent searches"
+	// It lies over the folders rather than pushing them down: they would
+	// otherwise move under the pointer as a press on one of them took the
+	// keyboard from the field. Ambient leaves the window's keys, Tab and
+	// that press to what they are for.
+	w.recentPopup = &kvitui.Popup{Panel: w.recent, Anchor: w.search, Ambient: true,
+		Place: func(_ geom.Rect, size geom.Size) geom.Rect {
+			f := w.Win.Content().RectFromRoot(w.search.RectToRoot(w.search.ContentRect(true)))
+			return geom.NewRect(f.X, f.Bottom(), f.Width, size.Height)
+		}}
+	moved := func(_, to *unison.Panel) {
+		if !w.recentHas(to) {
+			w.recentShut = false
+		}
+		w.syncRecent()
+	}
+	w.search.FocusChangeInHierarchyCallback = moved
+	w.recent.FocusChangeInHierarchyCallback = moved
+}
+
+// recentHas reports whether a panel is the search field or in the list of
+// recent searches.
+func (w *Window) recentHas(p *unison.Panel) bool {
+	for ; p != nil; p = p.Parent() {
+		if p == w.search.AsPanel() || p == w.recent {
+			return true
+		}
+	}
+	return false
+}
+
+// recentOpen reports whether the recent searches are shown.
+func (w *Window) recentOpen() bool { return w.Win.Showing(w.recentPopup) }
+
+// recentRow is a row of the recent searches.
+func (w *Window) recentRow(i int) *kvitui.ListRow {
+	return w.recent.Children()[i].Self.(*kvitui.ListRow)
+}
+
+// syncRecent shows the recent searches under the search field while the
+// field is empty and has the keyboard, and takes them away otherwise. The
+// Down key goes from the field into the list, and Escape closes it until the
+// keyboard leaves the field or something is typed.
 func (w *Window) syncRecent() {
-	w.recent.RemoveAllChildren()
-	if strings.TrimSpace(w.search.Text()) != "" {
-		w.relayout()
+	searches := w.recentSearches()
+	empty := strings.TrimSpace(w.search.Text()) == ""
+	if !empty {
+		w.recentShut = false
+	}
+	want := empty && !w.recentShut && len(searches) > 0 && w.recentHas(w.Win.CurrentFocus())
+	switch {
+	case !want && w.recentOpen():
+		w.hideRecent()
+	case want && !w.recentOpen():
+		w.recent.RemoveAllChildren()
+		for i, q := range searches {
+			w.recent.AddChild(w.newRecentRow(i, len(searches), q))
+		}
+		w.hideRecent = w.Win.Show(w.recentPopup)
+	default:
 		return
 	}
-	for _, q := range w.recentSearches() {
-		q := q
-		b := kvitui.NewButton(w.ui, "↺ "+q)
-		b.Form = kvitui.ButtonQuiet
-		b.Explanation = "Search again for " + q
-		b.OnClick = func() {
-			w.search.SetText(q)
-			w.refreshList()
-			w.syncRecent()
-		}
-		b.SetLayoutData(&unison.FlexLayoutData{HAlign: align.Fill, HGrab: true})
-		w.recent.AddChild(b)
-	}
 	w.relayout()
+}
+
+// newRecentRow is the row of one of n recent searches, which runs it again.
+func (w *Window) newRecentRow(i, n int, q string) *kvitui.ListRow {
+	icon := kvitui.NewIcon(w.ui, "clock-counter-clockwise")
+	icon.Ink, icon.Size = kvitui.InkTextSecondary, kvitui.SizeIconSizeSmall
+	words := kvitui.NewLabel(w.ui, q)
+	words.SetLayoutData(&unison.FlexLayoutData{HAlign: align.Fill, VAlign: align.Middle, HGrab: true})
+	row := kvitui.NewListRow(w.ui, icon, words)
+	row.SetLayoutData(&unison.FlexLayoutData{HAlign: align.Fill, HGrab: true})
+	row.Form, row.Rule, row.Radius = kvitui.RowCompact, false, kvitui.SizeRadiusControl
+	row.Margins = kvitui.Insets(w.ui, nil, kvitui.SizeSpaceSnug, nil, kvitui.SizeSpaceSnug)
+	row.Interactive, row.NoOpensMark, row.HoverWhole = true, true, true
+	// The caret stays in the field while a row is pressed.
+	row.NoFocusOnPress = true
+	row.Label, row.Description = q, "Search again for "+q
+	row.OnKey = func(key unison.KeyCode, _ mod.Modifiers) bool {
+		switch {
+		case key == unison.KeyDown:
+			w.recentRow(min(i+1, n-1)).Focus()
+		case key == unison.KeyUp && i > 0:
+			w.recentRow(i - 1).Focus()
+		case key == unison.KeyUp:
+			w.search.Focus()
+		case key == unison.KeyEscape:
+			w.recentShut = true
+			w.search.Focus()
+		case key == unison.KeyTab:
+			// On to what comes after or before the field, not through the rows.
+			w.search.Focus()
+			return false
+		default:
+			return false
+		}
+		return true
+	}
+	row.OnActivate = func() {
+		w.search.Focus()
+		w.search.SetText(q)
+		w.refreshList()
+		w.syncRecent()
+	}
+	return row
 }
 
 // runSearch shows the results of what is typed in the search field.

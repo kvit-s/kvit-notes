@@ -5,7 +5,9 @@ package editor
 // text edits its line in place, where "#label" and "📅 YYYY-MM-DD" are written
 // as the file holds them; its menu moves it to another column or deletes it.
 // A column's header folds it away, renames it, moves it left or right, adds a
-// card to it and deletes it; "+ Column" adds one. The chips above the board
+// card to it and deletes it; "+ Column" adds one. The buttons for the last
+// four are there while the pointer is on the header, since the name needs
+// their room in a narrow column. The chips above the board
 // show only the cards with a label, or hide the finished ones. Every change
 // is the kanban package's rewrite of the fence's text, one undo step each.
 // With the caret in the block its Markdown shows, as a table's does.
@@ -25,6 +27,7 @@ import (
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/enums/mod"
 	"github.com/richardwilkes/unison/enums/paintstyle"
+	"github.com/richardwilkes/unison/enums/pathop"
 )
 
 // isBoard reports whether a block is a task board.
@@ -118,10 +121,16 @@ type chip struct {
 
 // colBox is one column as laid out, with its header's controls.
 type colBox struct {
-	r                                   geom.Rect
-	fold, name, left, right, add, close geom.Rect
-	addCard                             geom.Rect
-	shown, total                        int
+	r, head    geom.Rect // the column, and its header
+	fold, name geom.Rect
+	// left, right, add and close are the header's buttons, laid out while
+	// the pointer is on it (buttons); otherwise count, the number of cards,
+	// is at the header's right end and the name has the rest.
+	buttons                 bool
+	left, right, add, close geom.Rect
+	count                   string
+	addCard                 geom.Rect
+	shown, total            int
 }
 
 // boardLayout is a board laid out at a width.
@@ -131,7 +140,12 @@ type boardLayout struct {
 	cols    []colBox
 	cards   []cardBox
 	addCol  geom.Rect
-	height  float32
+	// width is how far right the board reaches, its own space included;
+	// wider than the note, it scrolls (boardscroll.go).
+	width, height float32
+	// rest is the height while the pointer is on no card: the card under it
+	// is taller by the line of its + tag and + due.
+	rest float32
 }
 
 // labelColor is the colour a label is drawn in: one of the theme's palette
@@ -179,6 +193,7 @@ func (e *Editor) layBoard(b *Block, width float32) *boardLayout {
 			w, _ := e.label("Hide done", small).Size()
 			bl.filters = append(bl.filters, chip{words: "Hide done", r: geom.NewRect(x, y, w+e.px(16), e.px(22))})
 		}
+		bl.width = bl.filters[len(bl.filters)-1].r.Right() + e.px(boardPad)
 		y += e.px(boardFilterH + 4)
 	}
 	n := len(bl.board.Columns)
@@ -191,27 +206,22 @@ func (e *Editor) layBoard(b *Block, width float32) *boardLayout {
 	if n > 0 {
 		colW = max(e.px(boardColMin), min(colW, avail/float32(n)))
 	}
+	beside := n // how many columns are beside each other
+	if e.Printing {
+		beside, colW = e.printedColumns(n, width, colW)
+	}
 	top := y
 	x := e.px(boardPad)
-	tallest := float32(0)
+	tallest, rest := float32(0), float32(0)
 	for ci, c := range bl.board.Columns {
-		cb := colBox{total: len(c.Cards)}
-		cy := top + e.px(boardHeaderH)
-		ctl := e.px(boardCtl)
-		right := x + colW - e.px(4)
-		nameX := x + e.px(22)
-		if e.Printing {
-			// Without the buttons the name starts in line with the cards'
-			// boxes, and the count ends in line with the cards.
-			ctl = 0
-			nameX = x + e.px(boardPad+boardCardPad)
+		if ci > 0 && ci%beside == 0 {
+			// The next row of columns, on paper.
+			top += tallest + e.px(boardColGap)
+			x, tallest, rest = e.px(boardPad), 0, 0
 		}
-		cb.close = geom.NewRect(right-ctl, top, ctl, e.px(boardHeaderH))
-		cb.add = geom.NewRect(right-2*ctl, top, ctl, e.px(boardHeaderH))
-		cb.right = geom.NewRect(right-3*ctl, top, ctl, e.px(boardHeaderH))
-		cb.left = geom.NewRect(right-4*ctl, top, ctl, e.px(boardHeaderH))
-		cb.fold = geom.NewRect(x, top, nameX-x, e.px(boardHeaderH))
-		cb.name = geom.NewRect(nameX, top, max(1, cb.left.X-e.px(30)-nameX), e.px(boardHeaderH))
+		cb := colBox{total: len(c.Cards), head: geom.NewRect(x, top, colW, e.px(boardHeaderH))}
+		cy := cb.head.Bottom()
+		grown := float32(0) // what the card under the pointer adds
 		if !v.folded[c.Name] {
 			for k, card := range c.Cards {
 				if (v.label != "" && !slices.Contains(card.Labels, v.label)) || (v.hideDone && card.Done) {
@@ -261,6 +271,7 @@ func (e *Editor) layBoard(b *Block, width float32) *boardLayout {
 				// due date yet: the chip row's way in.
 				if e.boardHoverID == b.ID && e.boardHoverCol == ci && e.boardHoverIdx == k {
 					box.hasAdd = true
+					before := h
 					if len(box.chips) == 0 {
 						chipY = cy + h
 					}
@@ -281,6 +292,7 @@ func (e *Editor) layBoard(b *Block, width float32) *boardLayout {
 						chipX += w + e.px(14)
 					}
 					h = chipY - cy + e.px(boardChipH+4)
+					grown = h - before
 				}
 				if card.Description != "" {
 					// Drawn as a prose block draws its text: markers hidden,
@@ -309,22 +321,55 @@ func (e *Editor) layBoard(b *Block, width float32) *boardLayout {
 			cy += e.px(4)
 		}
 		cb.r = geom.NewRect(x, top, colW, cy-top)
-		tallest = max(tallest, cb.r.Height)
+		e.layHeader(&cb, !e.Printing && e.boardHoverID == b.ID && e.boardHoverCol == ci && e.boardHoverIdx < 0, v.folded[c.Name])
+		tallest, rest = max(tallest, cb.r.Height), max(rest, cb.r.Height-grown)
 		bl.cols = append(bl.cols, cb)
 		x += colW + e.px(boardColGap)
 	}
 	if !e.Printing {
 		bl.addCol = geom.NewRect(x, top, e.px(boardAddColW), e.px(40))
-		tallest = max(tallest, bl.addCol.Height)
+		tallest, rest = max(tallest, bl.addCol.Height), max(rest, bl.addCol.Height)
+		bl.width = max(bl.width, bl.addCol.Right()+e.px(boardPad))
 	}
-	bl.height = top + tallest + e.px(boardPad)
+	bl.height, bl.rest = top+tallest+e.px(boardPad), top+rest+e.px(boardPad)
 	return bl
+}
+
+// layHeader lays out a column's header, once its cards have been counted:
+// the fold arrow and the name, and at the right end its buttons or the number
+// of its cards.
+func (e *Editor) layHeader(cb *colBox, buttons, folded bool) {
+	h := cb.head
+	part := func(x, width float32) geom.Rect { return geom.NewRect(x, h.Y, width, h.Height) }
+	nameX := h.X + e.px(22)
+	if e.Printing {
+		// Without the arrow the name starts in line with the cards' boxes.
+		nameX = h.X + e.px(boardPad+boardCardPad)
+	}
+	cb.fold = part(h.X, nameX-h.X)
+	end := h.Right() - e.px(4)
+	if cb.buttons = buttons; buttons {
+		ctl := e.px(boardCtl)
+		for _, r := range []*geom.Rect{&cb.close, &cb.add, &cb.right, &cb.left} {
+			end -= ctl
+			*r = part(end, ctl)
+		}
+	} else {
+		cb.count = fmt.Sprint(cb.total)
+		if cb.shown != cb.total && !folded {
+			cb.count = fmt.Sprintf("%d of %d", cb.shown, cb.total)
+		}
+		end -= e.px(4)
+		w, _ := e.label(cb.count, e.chrome(kvitui.RoleSmall, text.Regular, e.tok().TextFaint)).Size()
+		end -= w
+	}
+	cb.name = part(nameX, max(1, end-e.px(4)-nameX))
 }
 
 // board is a board block's layout, from a cache.
 func (e *Editor) board(i int) *boardLayout {
 	b := &e.Doc.Blocks[i]
-	width := e.bodyRight() - e.bodyLeft()
+	width := e.boardRoom()
 	v := e.viewOf(b.ID)
 	key := fmt.Sprintf("%s|%v|%d|%v|%s|%v|%v|%d|%d|%v", b.Text, width, e.generation, v.hideDone, v.label, v.folded,
 		e.boardHoverID == b.ID, e.boardHoverCol, e.boardHoverIdx, e.Printing)
@@ -344,26 +389,50 @@ type cachedBoard struct {
 	layout *boardLayout
 }
 
-// boardOrigin is where a board's layout starts in the editor.
+// boardOrigin is where a board's layout starts in the editor: left of the
+// note's text for a board that is scrolled.
 func (e *Editor) boardOrigin(i int) geom.Point {
-	body := e.bodyRect(i)
-	return geom.NewPoint(body.X, e.tops[i]+e.px(codeRowTop))
+	x := e.bodyLeft()
+	if e.boardScrolls(i) {
+		x -= e.codeScrollOf(e.Doc.Blocks[i].ID)
+	}
+	return geom.NewPoint(x, e.tops[i]+e.px(codeRowTop))
 }
 
 // boardHeight is a board's row height.
 func (e *Editor) boardHeight(i int) float32 {
-	return e.px(codeRowTop+codeRowBottom) + e.board(i).height
+	h := e.board(i).height
+	if e.boardScrolls(i) {
+		h = e.boardBarTop(i) + e.px(codeBarH)
+	}
+	return e.px(codeRowTop+codeRowBottom) + h
 }
 
+// drawBoard draws block i's board, the part in view of one that scrolls with
+// its scrollbar, and over it the card being dragged.
 func (e *Editor) drawBoard(gc *unison.Canvas, i int) {
+	gc.Save()
+	if e.boardScrolls(i) {
+		gc.ClipRect(e.boardView(i), pathop.Intersect, false)
+	}
+	gc.Translate(e.boardOrigin(i))
+	e.drawColumns(gc, i)
+	gc.Restore()
+	e.drawCodeScroll(gc, i)
+	if cd := e.cardDrag; cd != nil && cd.active && cd.block == e.Doc.Blocks[i].ID {
+		gc.Save()
+		gc.Translate(e.boardOrigin(i))
+		e.drawCardGhost(gc, i, e.board(i))
+		gc.Restore()
+	}
+}
+
+// drawColumns draws a board at its own origin.
+func (e *Editor) drawColumns(gc *unison.Canvas, i int) {
 	b := &e.Doc.Blocks[i]
 	bl := e.board(i)
 	v := e.viewOf(b.ID)
 	t := e.tok()
-	o := e.boardOrigin(i)
-	gc.Save()
-	gc.Translate(o)
-	defer gc.Restore()
 	small := e.chrome(kvitui.RoleSmall, text.Regular, t.TextSecondary)
 	faint := e.chrome(kvitui.RoleSmall, text.Regular, t.TextFaint)
 	if len(bl.filters) > 0 {
@@ -401,13 +470,11 @@ func (e *Editor) drawBoard(gc *unison.Canvas, i int) {
 			text.Options{MaxWidth: cb.name.Width, Elide: true})
 		_, nh := nl.Size()
 		nl.Draw(gc, cb.name.X, cb.name.Y+(cb.name.Height-nh)/2)
-		count := fmt.Sprint(cb.total)
-		if cb.shown != cb.total && !v.folded[col.Name] {
-			count = fmt.Sprintf("%d of %d", cb.shown, cb.total)
+		if cb.count != "" {
+			cl := e.label(cb.count, faint)
+			_, ch := cl.Size()
+			cl.Draw(gc, cb.name.Right()+e.px(4), cb.head.Y+(cb.head.Height-ch)/2)
 		}
-		cl := e.label(count, faint)
-		cw, ch := cl.Size()
-		cl.Draw(gc, cb.left.X-e.px(4)-cw, cb.left.Y+(cb.left.Height-ch)/2)
 		if e.Printing {
 			// The header's buttons are drawn only on screen.
 			continue
@@ -417,19 +484,22 @@ func (e *Editor) drawBoard(gc *unison.Canvas, i int) {
 			arrow = "▸"
 		}
 		center(arrow, small, cb.fold)
-		leftInk, rightInk := small, small
-		if ci == 0 {
-			leftInk = faint
-			leftInk.Color.A = 90
+		if cb.buttons {
+			leftInk, rightInk := small, small
+			if ci == 0 {
+				leftInk = faint
+				leftInk.Color.A = 90
+			}
+			if ci == len(bl.cols)-1 {
+				rightInk = faint
+				rightInk.Color.A = 90
+			}
+			center("‹", leftInk, cb.left)
+			center("›", rightInk, cb.right)
+			center("+", small, cb.add)
+			center("×", small, cb.close)
+			e.boardHeadDrawn = true
 		}
-		if ci == len(bl.cols)-1 {
-			rightInk = faint
-			rightInk.Color.A = 90
-		}
-		center("‹", leftInk, cb.left)
-		center("›", rightInk, cb.right)
-		center("+", small, cb.add)
-		center("×", small, cb.close)
 		if !v.folded[col.Name] {
 			center("+ Add card", faint, cb.addCard)
 		}
@@ -479,11 +549,7 @@ func (e *Editor) drawBoard(gc *unison.Canvas, i int) {
 			}
 		}
 		if c.desc != nil {
-			_, dh := c.desc.Size()
-			dy := c.r.Bottom() - e.px(boardCardPad) - dh
-			if c.foot != "" {
-				dy -= e.px(boardFootH)
-			}
+			dy := e.descTop(&c)
 			c.desc.Draw(gc, c.r.X+e.px(boardCardPad), dy)
 			drawInlineMath(gc, c.desc, c.descProj, c.r.X+e.px(boardCardPad), dy)
 		}
@@ -495,9 +561,6 @@ func (e *Editor) drawBoard(gc *unison.Canvas, i int) {
 		if faded {
 			gc.Restore()
 		}
-	}
-	if dragged {
-		e.drawCardGhost(gc, i, bl)
 	}
 	if e.cardDrag != nil && e.cardDrag.block == b.ID {
 		e.drawCardDrop(gc, bl)
@@ -516,6 +579,9 @@ func (e *Editor) drawBoard(gc *unison.Canvas, i int) {
 // boardPress acts on a press on a board, and reports whether it was on one
 // of its controls.
 func (e *Editor) boardPress(i int, where geom.Point, right bool) bool {
+	if !e.inBoardView(i, where) {
+		return false
+	}
 	b := &e.Doc.Blocks[i]
 	bl := e.board(i)
 	v := e.viewOf(b.ID)
@@ -568,23 +634,33 @@ func (e *Editor) boardPress(i int, where geom.Point, right bool) bool {
 			continue
 		}
 		name := bl.board.Columns[ci].Name
+		// A button is pressed only once it has been drawn: a finger on a
+		// touch screen brings the pointer and the press at once, and would
+		// delete a column by a button nobody saw.
+		on := func(button geom.Rect) bool { return cb.buttons && e.boardHeadDrawn && p.In(button) }
 		switch {
 		case p.In(cb.fold):
 			v.folded[name] = !v.folded[name]
-		case p.In(cb.close):
+		case on(cb.close):
 			apply(kanban.RemoveColumn(b.Text, ci))
-		case p.In(cb.add), !v.folded[name] && p.In(cb.addCard):
+		case on(cb.add), !v.folded[name] && p.In(cb.addCard):
 			apply(kanban.AddCard(b.Text, ci, "", today))
 			e.changed()
 			if blk := e.Doc.Block(id); blk != nil {
 				nb := kanban.Parse(blk.Text)
 				e.editCard(e.Doc.Index(id), ci, len(nb.Columns[ci].Cards)-1)
 			}
-		case p.In(cb.left) && ci > 0:
-			apply(kanban.MoveColumn(b.Text, ci, ci-1))
-		case p.In(cb.right) && ci < len(bl.cols)-1:
-			apply(kanban.MoveColumn(b.Text, ci, ci+1))
-		case p.In(cb.name):
+		case on(cb.left):
+			if ci > 0 {
+				apply(kanban.MoveColumn(b.Text, ci, ci-1))
+				e.revealColumn(i, ci-1)
+			}
+		case on(cb.right):
+			if ci < len(bl.cols)-1 {
+				apply(kanban.MoveColumn(b.Text, ci, ci+1))
+				e.revealColumn(i, ci+1)
+			}
+		case p.In(cb.head):
 			if right {
 				return true
 			}
@@ -599,6 +675,7 @@ func (e *Editor) boardPress(i int, where geom.Point, right bool) bool {
 		e.changed()
 		if nb := e.board(e.Doc.Index(id)); len(nb.cols) > 0 {
 			last := len(nb.cols) - 1
+			e.revealColumn(e.Doc.Index(id), last)
 			e.editBoardText(e.Doc.Index(id), nb.cols[last].name, "Column name", "New column", func(text string) string {
 				if text == "" {
 					return ""
@@ -631,7 +708,7 @@ func (e *Editor) cardItems(id int64, col, index int) []kvitui.MenuItem {
 		if ci == col {
 			continue
 		}
-		moves = append(moves, kvitui.MenuItem{Text: kvitui.PlainMenuText(c.Name), OnSelect: func() {
+		moves = append(moves, kvitui.MenuItem{Text: kvitui.PlainMenuText(c.Name), Verbatim: true, OnSelect: func() {
 			apply(kanban.MoveCard(e.Doc.Block(id).Text, col, index, ci, len(board.Columns[ci].Cards), today))
 		}})
 	}
@@ -664,7 +741,7 @@ func (e *Editor) editBoardText(i int, part geom.Rect, name, current string, chan
 			return
 		}
 		hide()
-		hide = nil
+		hide, e.boardField = nil, nil
 		if keep {
 			if content := change(strings.TrimSpace(field.Text())); content != "" {
 				if blk := e.Doc.Block(id); blk != nil && blk.Text != content {
@@ -691,8 +768,9 @@ func (e *Editor) editBoardText(i int, part geom.Rect, name, current string, chan
 		OnPressOutside: func() { done(true) },
 		Place: func(bounds geom.Rect, size geom.Size) geom.Rect {
 			r := w.Content().RectFromRoot(at)
-			return geom.NewRect(r.X, r.Y, max(r.Width, e.px(180)), size.Height)
+			return placeBoardField(bounds, r, e.px(180), size.Height)
 		}})
+	e.boardField = func() { done(true) }
 	unison.InvokeTask(func() { field.Focus(); field.Edit().SelectAll() })
 }
 
@@ -725,7 +803,8 @@ func (e *Editor) BoardText(i int) string {
 // BoardPart is where a part of a task board is, in the editor: "column N"
 // parts ("fold", "name", "left", "right", "add", "close", "addcard"), a
 // card's "box" or "card", "addtag" or "adddue" on the hovered card,
-// "addcolumn", or a filter chip by its words.
+// "addcolumn", or a filter chip by its words. "left", "right", "add" and
+// "close" are empty unless the pointer is on the column's header.
 func (e *Editor) BoardPart(i int, part string, col, index int) geom.Rect {
 	bl := e.board(i)
 	o := e.boardOrigin(i)
@@ -799,7 +878,7 @@ func (e *Editor) dragCard(where geom.Point) {
 		return
 	}
 	bl := e.board(i)
-	p := where.Sub(e.boardOrigin(i))
+	p := e.boardDragPoint(i, where).Sub(e.boardOrigin(i))
 	cd.toCol = -1
 	for ci, cb := range bl.cols {
 		if p.X < cb.r.X || p.X >= cb.r.Right()+e.px(boardColGap) {
@@ -812,6 +891,7 @@ func (e *Editor) dragCard(where geom.Point) {
 			}
 		}
 	}
+	e.keepScrollingBoard()
 }
 
 // dropCard ends a press on a card: an edit when it did not move, a move to

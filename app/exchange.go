@@ -289,16 +289,19 @@ func (w *Window) confirmImport(sum export.DryRun, where string, plan func() (exp
 		w.say("No Markdown or text files to import")
 		return
 	}
-	detail := fmt.Sprintf("Import %d file(s) into %s.", sum.Files, where)
+	var detail []string
 	if sum.Folders > 0 {
-		detail += fmt.Sprintf("\n%d folder(s) will be recreated.", sum.Folders)
+		detail = append(detail, plural(sum.Folders, "folder")+" will be created.")
 	}
-	if sum.Collisions > 0 {
-		detail += fmt.Sprintf("\n%d name collision(s) will be suffixed.", sum.Collisions)
+	switch {
+	case sum.Collisions == 1:
+		detail = append(detail, "1 file has the name of a note already there, so a number is added to its name.")
+	case sum.Collisions > 1:
+		detail = append(detail, fmt.Sprintf("%d files have the names of notes already there, so a number is added to their names.", sum.Collisions))
 	}
-	d := kvitui.NewDialog(w.ui, "Confirm import")
-	d.Detail = detail
-	d.ConfirmText = "OK"
+	d := kvitui.NewDialog(w.ui, fmt.Sprintf("Import %s into %s?", plural(sum.Files, "file"), where))
+	d.Detail = strings.Join(detail, "\n")
+	d.ConfirmText = "Import"
 	d.OnAccept = func() { w.runImport(plan) }
 	d.Open(w.Win)
 }
@@ -331,7 +334,7 @@ func (w *Window) runImport(plan func() (export.ImportPlan, error)) {
 	_ = w.Vault.Rescan()
 	w.refreshScopes()
 	w.refreshList()
-	msg := fmt.Sprintf("Imported %d note(s)", written)
+	msg := "Imported " + plural(written, "note")
 	if len(p.Skipped) > 0 {
 		msg += fmt.Sprintf(", %d skipped as too large or unreadable", len(p.Skipped))
 	}

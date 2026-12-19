@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +21,8 @@ import (
 	"github.com/kvit-s/kvit-notes/export"
 	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 	"github.com/kvit-s/kvit-ui/kvitui/tokens"
+	"github.com/richardwilkes/canvas/font"
+	"github.com/richardwilkes/canvas/fontmgr"
 	"github.com/richardwilkes/toolbox/v2/geom"
 	"github.com/richardwilkes/toolbox/v2/uti"
 	"github.com/richardwilkes/unison"
@@ -929,6 +932,99 @@ func TestPDFExport(t *testing.T) {
 	}
 }
 
+// Code in a PDF has the code font chosen in the settings, and the system's
+// own, or Consolas on Windows, until one is chosen. Its words are in the PDF
+// as text, which can be searched and copied.
+func TestPDFCodeFont(t *testing.T) {
+	s := openVault(t, notes{"Report.md": "a bee\n\n```\nqwx\n```\n\nand `zjv` too\n"})
+	fonts := func(name string) map[string]bool {
+		t.Helper()
+		target := filepath.Join(t.TempDir(), name)
+		if dir := os.Getenv("KVIT_SHOTS"); dir != "" {
+			target = filepath.Join(dir, name)
+		}
+		var err error
+		s.do(func() { err = s.w.writePDF(s.w.Editor.Doc.Blocks, "Report", target) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := os.ReadFile(target)
+		chars := pdfChars(t, data)
+		for _, r := range "beqwxzjv" {
+			if !chars[r] {
+				t.Errorf("%s: %q is not in the PDF as text: %q", name, r, keys(chars))
+			}
+		}
+		out := map[string]bool{}
+		for _, m := range regexp.MustCompile(`/BaseFont /[A-Z]+\+(\S+)`).FindAllSubmatch(data, -1) {
+			out[string(m[1])] = true
+		}
+		return out
+	}
+	own := fonts("features_15_export_code.pdf")
+	if len(own) != 2 {
+		t.Errorf("the fonts are %v, want one for the text and one for the code", own)
+	}
+	if runtime.GOOS == "windows" && !own["Consolas"] {
+		t.Errorf("the fonts are %v, want Consolas for the code", own)
+	}
+	// The text's own font, chosen for the code as well.
+	s.do(func() { s.w.ui.Typography.SetMonoFamily(s.w.ui.Fonts.ResolveFamily("")) })
+	if chosen := fonts("features_15_export_code_chosen.pdf"); len(chosen) != 1 {
+		t.Errorf("with the text's font chosen for code the fonts are %v, want that one only", chosen)
+	}
+}
+
+// A PDF holds only the characters it uses of a font. canvas's own releases put
+// the whole font in, at least 0.25 MB here and on Windows 7 MB for an emoji or
+// the marks of a done card, a due date and a callout; the copy go.mod names
+// does not.
+func TestPDFHoldsOnlyTheCharactersItUses(t *testing.T) {
+	s := openVault(t, notes{"Report.md": "a **bee** and `code` ✓ 🎉\n\n" +
+		"```kanban\n## todo\n- [x] read it 📅 2026-12-24\n```\n\n> [!tip] a title\n> its body.\n\n> [!note] a title\n> its body.\n"})
+	target := filepath.Join(t.TempDir(), "Report.pdf")
+	var err error
+	s.do(func() { err = s.w.writePDF(s.w.Editor.Doc.Blocks, "Report", target) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(target)
+	if !bytes.Contains(data, []byte("/FontFile2")) {
+		t.Error("no font is in the PDF")
+	}
+	if len(data) > 100<<10 {
+		t.Errorf("a few lines of text make a PDF of %d KB", len(data)>>10)
+	}
+}
+
+// An emoji is on the page of a PDF: as text where the system's emoji font has
+// outlines, as on Windows, and as a picture where it has only pictures, as
+// Linux's and macOS's have. canvas's own releases leave a gap for the second
+// kind; the copy go.mod names does not.
+func TestPDFShowsEmoji(t *testing.T) {
+	if fontmgr.Default().MatchFamilyStyleCharacter("", font.NormalStyle(), nil, '🎉') == nil {
+		t.Skip("no font here has emoji")
+	}
+	s := openVault(t, notes{"Report.md": "a bee 🎉 and ✅\n"})
+	target := filepath.Join(t.TempDir(), "Report.pdf")
+	if dir := os.Getenv("KVIT_SHOTS"); dir != "" {
+		target = filepath.Join(dir, "features_15_export_emoji.pdf")
+	}
+	var err error
+	s.do(func() { err = s.w.writePDF(s.w.Editor.Doc.Blocks, "Report", target) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(target)
+	chars := pdfChars(t, data)
+	if !chars['b'] {
+		t.Fatalf("the note's text should be on the page: %q", keys(chars))
+	}
+	if !chars['🎉'] && !bytes.Contains(data, []byte("/Subtype /Image")) {
+		t.Errorf("the emoji is on the page neither as text nor as a picture: %q", keys(chars))
+	}
+}
+
 // An exported PDF draws none of the controls a reader presses on screen,
 // and its streams are compressed. The note is written in small letters
 // only, so any capital letter on its pages is a control's word: Copy, a
@@ -1268,18 +1364,132 @@ func TestRecentSearches(t *testing.T) {
 	if !slices.Equal(rec, []string{"fox", "den"}) {
 		t.Errorf("newest first without repeats: %q", rec)
 	}
-	// Clearing the field shows the recent list; choosing one searches again.
-	s.do(func() { s.w.search.SetText("") })
-	var n int
-	s.do(func() { n = len(s.w.recent.Children()) })
-	if n != 2 {
-		t.Fatalf("%d recent rows, want 2", n)
+	// The list is under the field while the field is empty and has the
+	// keyboard, and nowhere else.
+	folders := func() (top float32) {
+		s.do(func() { top = s.w.scopes.RectToRoot(s.w.scopes.ContentRect(true)).Y })
+		return top
 	}
-	s.do(func() { s.w.search.SetText("fox") })
-	s.do(func() { n = len(s.w.recent.Children()) })
-	if n != 0 {
-		t.Errorf("typing hides the recent list: %d rows", n)
+	before := folders()
+	shown := func(when string, want ...string) {
+		t.Helper()
+		var got []string
+		s.do(func() {
+			if !s.w.recentOpen() {
+				return
+			}
+			field := s.w.search.RectToRoot(s.w.search.ContentRect(true))
+			for i := range s.w.recent.Children() {
+				row := s.w.recentRow(i)
+				got = append(got, row.Label)
+				if at := row.RectToRoot(row.ContentRect(true)); at.Y < field.Bottom() || at.Height < 20 || at.Width < field.Width/2 {
+					t.Errorf("%s: the row %q is at %v, under the field at %v", when, row.Label, at, field)
+				}
+			}
+		})
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: the recent searches shown are %q, want %q", when, got, want)
+		}
+		if now := folders(); now != before {
+			t.Errorf("%s: the folders moved from %v to %v", when, before, now)
+		}
 	}
+	// pressRow presses a row of the list with the pointer.
+	pressRow := func(i int) {
+		var at geom.Point
+		s.do(func() { r := s.w.recentRow(i); at = r.RectToRoot(r.ContentRect(true)).Center() })
+		s.screen.Click(at)
+		s.screen.Sync()
+	}
+	text := func() (out string) {
+		s.do(func() { out = s.w.search.Text() })
+		return out
+	}
+	clearField := func() { s.do(func() { s.w.search.SetText(""); s.w.search.Focus(); s.w.syncRecent() }) }
+
+	shown("with a search in the field")
+	clearField()
+	shown("in the empty field", "fox", "den")
+	s.screen.Type("a")
+	shown("after typing")
+	s.screen.KeyPress(unison.KeyBackspace, mod.None)
+	shown("after deleting what was typed", "fox", "den")
+
+	// Pressing one runs it.
+	pressRow(1)
+	if got := text(); got != "den" {
+		t.Errorf("pressing the second search looks for %q, want den", got)
+	}
+	shown("after pressing one")
+
+	// So do the Down key and Enter, and Up goes back to the field.
+	clearField()
+	s.screen.KeyPress(unison.KeyDown, mod.None)
+	s.screen.KeyPress(unison.KeyUp, mod.None)
+	s.screen.Type("x")
+	if got := text(); got != "x" {
+		t.Errorf("after Down and Up, typing gives %q in the field, want x", got)
+	}
+	clearField()
+	s.screen.KeyPress(unison.KeyDown, mod.None)
+	s.screen.KeyPress(unison.KeyReturn, mod.None)
+	if got := text(); got != "fox" {
+		t.Errorf("Down and Enter look for %q, want fox", got)
+	}
+
+	// Escape closes the list, from the field or from a row, until the
+	// keyboard comes back to the field.
+	clearField()
+	s.screen.KeyPress(unison.KeyEscape, mod.None)
+	shown("after Escape in the field")
+	s.do(func() { s.w.Editor.RequestFocus() })
+	s.do(func() { s.w.search.Focus() })
+	shown("back in the field", "fox", "den")
+	s.screen.KeyPress(unison.KeyDown, mod.None)
+	s.screen.KeyPress(unison.KeyEscape, mod.None)
+	shown("after Escape on a search")
+
+	// Hiding the sidebar takes the list with it, and showing it again brings
+	// the caret and the list back.
+	s.do(func() { s.w.Editor.RequestFocus() })
+	s.do(func() { s.w.search.Focus() })
+	shown("back in the field again", "fox", "den")
+	s.do(func() { s.w.showPane("panels.sidebarCollapsed", false) })
+	var over int
+	s.do(func() { over = len(s.w.Win.Popups()) })
+	if over != 0 {
+		t.Errorf("with the sidebar hidden, %d lists are still over the window", over)
+	}
+	s.do(func() { s.w.showPane("panels.sidebarCollapsed", true) })
+	shown("with the sidebar shown again", "fox", "den")
+
+	// Tab goes from a row to what follows the field, and leaving the field
+	// takes the list away.
+	s.screen.KeyPress(unison.KeyDown, mod.None)
+	s.screen.KeyPress(unison.KeyTab, mod.None)
+	var onFolders bool
+	s.do(func() { onFolders = s.w.scopes.Focused() })
+	if !onFolders {
+		t.Error("Tab from a recent search should go to the folders")
+	}
+	shown("with the keyboard on the folders")
+
+	// A press on a folder chooses it at once, though the list goes.
+	s.do(func() { s.w.search.Focus() })
+	shown("before a press on the trash", "fox", "den")
+	var trash geom.Point
+	s.do(func() {
+		r := s.w.scopes.RectToRoot(s.w.scopes.ContentRect(true))
+		trash = geom.NewPoint(r.X+40, r.Bottom()-8)
+	})
+	s.screen.Click(trash)
+	s.screen.Sync()
+	var scope ScopeKind
+	s.do(func() { scope = s.w.scope.Kind })
+	if scope != ScopeTrash {
+		t.Errorf("a press on the trash shows %v", scope)
+	}
+	shown("after a press on the trash")
 }
 
 // The status line lists the caret's block, line and column first, then the
@@ -1356,17 +1566,11 @@ func TestSaveIntervalSetting(t *testing.T) {
 
 // Opening a vault that cannot be written says so aloud.
 func TestReadOnlyAnnounced(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root can write anywhere")
-	}
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "Note.md"), []byte("Text\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(root, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
+	refuseWrites(t, root)
 	s := openVaultAt(t, root)
 	// The live announcement for production, and the standing status text
 	// a reader meets in the tree, as Kvit's read-only chip names it.

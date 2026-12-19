@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kvit-s/kvit-notes/vault"
+	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 	"github.com/richardwilkes/toolbox/v2/geom"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/enums/mod"
@@ -16,7 +19,18 @@ import (
 // waitFor runs the window until cond holds, for up to three seconds.
 func (s *session) waitFor(what string, cond func() bool) {
 	s.t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	s.waitUpTo(3*time.Second, what, cond)
+}
+
+// waitLong waits for what takes seconds when nothing is wrong.
+func (s *session) waitLong(what string, cond func() bool) {
+	s.t.Helper()
+	s.waitUpTo(20*time.Second, what, cond)
+}
+
+func (s *session) waitUpTo(limit time.Duration, what string, cond func() bool) {
+	s.t.Helper()
+	deadline := time.Now().Add(limit)
 	for time.Now().Before(deadline) {
 		ok := false
 		s.do(func() { ok = cond() })
@@ -25,7 +39,7 @@ func (s *session) waitFor(what string, cond func() bool) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	s.t.Fatalf("waited three seconds for %s", what)
+	s.t.Fatalf("waited %v for %s", limit, what)
 }
 
 func (s *session) editorText() string {
@@ -104,6 +118,34 @@ func TestAChangeByAnotherProgramReloadsTheNote(t *testing.T) {
 	}
 }
 
+// When the system will not watch the vault, the window says so and still
+// follows other programs' changes.
+func TestAVaultThatCannotBeWatched(t *testing.T) {
+	root := t.TempDir()
+	writeNotes(t, root, demo)
+	v, err := vault.Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.RefuseWatch = func(string) error { return errors.New("no more watchers") }
+	s := openIn(t, v, kvitui.FormWindows)
+	const said = "This vault cannot be watched, so other programs' changes take a few seconds to show"
+	var message string
+	s.do(func() { message = s.w.message })
+	if message != said {
+		t.Errorf("the status line says %q, want %q", message, said)
+	}
+	s.shot("vault_cannot_be_watched.png")
+	s.clickRow(slices.Index(s.listed(), "Reading list"))
+	s.writeFile("Reading list.md", "Rewritten elsewhere\n")
+	s.writeFile("Brand new.md", "New\n")
+	s.waitLong("the reload", func() bool { return s.w.Editor.Doc.Blocks[0].Text == "Rewritten elsewhere" })
+	s.waitLong("the new note", func() bool { return s.w.Vault.Find("Brand new.md") != nil })
+	if !slices.Contains(s.listed(), "Brand new") {
+		t.Errorf("the new note is not listed: %q", s.listed())
+	}
+}
+
 func TestRestoringAnEarlierVersion(t *testing.T) {
 	n := notes{}
 	for k, v := range demo {
@@ -150,9 +192,6 @@ func TestTheTrashShowsNotesReadOnlyAndPutsThemBack(t *testing.T) {
 }
 
 func TestAVaultThatCannotBeWrittenOpensReadOnly(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root can write anywhere")
-	}
 	n := notes{"Note.md": "Text\n"}
 	root := t.TempDir()
 	for rel, text := range n {
@@ -160,10 +199,7 @@ func TestAVaultThatCannotBeWrittenOpensReadOnly(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Chmod(root, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(root, 0o755) })
+	refuseWrites(t, root)
 	s := openVaultAt(t, root)
 	var readOnly bool
 	var status string

@@ -109,6 +109,9 @@ func TestImportNames(t *testing.T) {
 			t.Errorf("completeBaseName(%q) = %q, want %q", in, got, want)
 		}
 	}
+	if runtime.GOOS == "windows" {
+		return // no file there can have a name with a character to take out
+	}
 	src, vault := t.TempDir(), t.TempDir()
 	p := writeSource(t, src, "what?.md", "q")
 	plan, _ := ImportFiles(vault, []string{p}, "In", ImportOptions{})

@@ -75,7 +75,7 @@ if [ $updategh = 1 ]; then
     # go.mod's replace line names one version of canvas, and says nothing when
     # a newer unison or kvit-ui asks for another and it stops applying.
     canvas=$(go list -m -f '{{if not .Replace}}{{.Version}}{{end}}' github.com/richardwilkes/canvas)
-    [ -z "$canvas" ] || echo "canvas: $canvas is not the copy with the memory fix; see CLAUDE.md" >&2
+    [ -z "$canvas" ] || echo "canvas: $canvas is not the copy with the memory and PDF fixes; see CLAUDE.md" >&2
     count() { if [ "$1" = 1 ]; then echo "1 $2"; else echo "$1 ${2}s"; fi; }
     # A pseudo-version ends in the commit's first twelve characters.
     after=$(go list -m -f '{{.Version}}' $module)

@@ -2,6 +2,7 @@ package editor
 
 import (
 	"fmt"
+	"image"
 	"image/color"
 	"slices"
 	"strings"
@@ -56,7 +57,7 @@ func printNote() string {
 }
 
 // pageSpan is a part of the laid-out note that a page must not cut: a line
-// of a block's text or of a table's cell. A page may start at the top of
+// of a block's text, of a table's cell or of a task board's card. A page may start at the top of
 // one with starts set; a span of no height is only such a place, the top of
 // a row of a table's grid.
 type pageSpan struct {
@@ -64,8 +65,8 @@ type pageSpan struct {
 	starts      bool
 }
 
-// pageSpans lists every line of the note's text and of its tables' cells,
-// and the top of every row of a table's grid.
+// pageSpans lists every line of the note's text, of its tables' cells and of
+// its task boards, and the top of every row of a table's grid.
 func pageSpans(e *Editor) []pageSpan {
 	var spans []pageSpan
 	for i := range e.tops {
@@ -84,6 +85,23 @@ func pageSpans(e *Editor) []pageSpan {
 			}
 			continue
 		}
+		if e.boardShows(i) {
+			// A board's column names and its cards' lines, and the places
+			// a page may start in it.
+			bl, o := e.board(i), e.boardOrigin(i)
+			for _, cb := range bl.cols {
+				y := o.Y + cb.r.Y - e.px(boardColGap)/2
+				spans = append(spans, pageSpan{o.Y + cb.head.Y, o.Y + cb.head.Bottom(), false}, pageSpan{y, y, true})
+			}
+			for k := range bl.cards {
+				for _, l := range e.cardLines(&bl.cards[k]) {
+					spans = append(spans, pageSpan{o.Y + l.Y, o.Y + l.Bottom(), true})
+				}
+				y := o.Y + bl.cards[k].r.Y - e.px(boardCardGap)/2
+				spans = append(spans, pageSpan{y, y, true})
+			}
+			continue
+		}
 		l, o := e.layout(i), e.textOrigin(i)
 		for k := range l.lines() {
 			_, _, top, h := l.text.LineBounds(k)
@@ -96,8 +114,8 @@ func pageSpans(e *Editor) []pageSpan {
 // holds is where what page p holds starts: below the header row of a table
 // it draws again at its top, or at its top.
 func holds(e *Editor, p Page) float32 {
-	if _, g, ok := e.pageHead(p); ok {
-		return p.From + g.rowsH[0]
+	if _, head, ok := e.headOf(p); ok {
+		return p.From + head
 	}
 	return p.From
 }
@@ -331,10 +349,26 @@ func TestTallTableRowsAreCutBetweenLines(t *testing.T) {
 	})
 }
 
-// pagePixel is the colour page p is drawn with at a point, over white.
+// pagePixel is the colour page p is drawn with at a point, over white. It is
+// read from a picture with several pixels to a point: rows are not a whole
+// number of points high with every desktop's fonts, and a line lying between
+// two pixels of a smaller picture has its own colour in neither.
 func pagePixel(t *testing.T, e *Editor, p Page, x int, y float32) color.NRGBA {
 	t.Helper()
-	img, err := unison.NewImageFromDrawing(int(e.width())+1, int(p.To-p.From)+1, 72, func(gc *unison.Canvas) {
+	const scale = 4
+	return pageImageAt(t, e, p, scale).NRGBAAt(x*scale+scale/2, int(y*scale))
+}
+
+// pageImage is page p as drawn, over white.
+func pageImage(t *testing.T, e *Editor, p Page) *image.NRGBA {
+	t.Helper()
+	return pageImageAt(t, e, p, 1)
+}
+
+// pageImageAt is page p drawn with scale pixels to a point.
+func pageImageAt(t *testing.T, e *Editor, p Page, scale int) *image.NRGBA {
+	t.Helper()
+	img, err := unison.NewImageFromDrawing(int(e.width())+1, int(p.To-p.From)+1, 72*scale, func(gc *unison.Canvas) {
 		gc.DrawRect(geom.NewRect(0, 0, e.width()+1, p.To-p.From+1), unison.White.Paint(gc, geom.Rect{}, paintstyle.Fill))
 		e.DrawPage(gc, p)
 	})
@@ -345,7 +379,7 @@ func pagePixel(t *testing.T, e *Editor, p Page, x int, y float32) color.NRGBA {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return px.NRGBAAt(x, int(y))
+	return px
 }
 
 // isBorder reports whether a colour is the theme's border colour, which
@@ -371,7 +405,7 @@ func TestTableHeaderRepeatsOnEachPage(t *testing.T) {
 			for n, p := range pages {
 				at := holds(e, p)
 				inside := at > o.Y+0.01 && at < o.Y+g.height
-				if _, _, ok := e.pageHead(p); ok != inside {
+				if _, _, ok := e.headOf(p); ok != inside {
 					t.Errorf("at %g page %d holds from %g, inside the table %v, has a header %v", height, n+1, at, inside, ok)
 					continue
 				}
@@ -399,7 +433,7 @@ func TestTableHeaderRepeatsOnEachPage(t *testing.T) {
 		// Pages hardly taller than four header rows draw none again.
 		small := 4*g.rowsH[0] - 1
 		for _, p := range e.Paginate(666.7, small) {
-			if _, _, ok := e.pageHead(p); ok {
+			if _, _, ok := e.headOf(p); ok {
 				t.Errorf("a page of %g draws a header row of %g again: %v", small, g.rowsH[0], p)
 			}
 		}

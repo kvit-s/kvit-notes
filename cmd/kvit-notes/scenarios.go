@@ -41,11 +41,14 @@ type driver struct {
 	out    string // where screenshots go; "" takes none
 	fails  []string
 	shots  []string
+	// onShot, when set, is called at each step a screenshot is named for,
+	// with the screenshot's name.
+	onShot func(name string)
 }
 
 // startDriver opens a note window on a headless screen. theme is a theme
-// id, "" for light.
-func startDriver(md, theme string, width, height float32) (*driver, error) {
+// id, "" for light; form is the system whose conventions the window follows.
+func startDriver(md, theme string, form kvitui.Form, width, height float32) (*driver, error) {
 	ui, err := kvitui.New(kvitui.Options{IgnoreDesktop: true})
 	if err != nil {
 		return nil, err
@@ -53,6 +56,7 @@ func startDriver(md, theme string, width, height float32) (*driver, error) {
 	if theme != "" {
 		ui.Theme.SetThemeID(theme)
 	}
+	ui.SetForm(form)
 	ui.Theme.SetReducedMotion(true)
 	// The scenarios' typography: 15 px at a line height of 1.0, with 4 px
 	// between blocks.
@@ -103,6 +107,9 @@ func (dr *driver) expect(ok bool, format string, args ...any) {
 // folder when there is one.
 func (dr *driver) shot(name string) {
 	dr.shots = append(dr.shots, name)
+	if dr.onShot != nil {
+		dr.onShot(name)
+	}
 	if dr.out == "" {
 		return
 	}
@@ -716,6 +723,7 @@ var scenarios = []scenario{
 			dr.do(func() { p = dr.screen.PanelPoint(dr.ed(), dr.ed().BoardPart(1, part, col, index).Center()) })
 			dr.click(p, mod.None)
 		}
+		var head geom.Point // a column's header
 		dr.expect(board() == "To do: [ ] Design the API; [ ] Write the spec;\nIn progress: [ ] Build the parser;\nDone: [x] Set up CI;\n", "board: %q", board())
 		// Ticking a card, then taking it back with undo.
 		press("box", 0, 1)
@@ -723,7 +731,11 @@ var scenarios = []scenario{
 		dr.shot("visual_38_kanban_03_card_done.png")
 		dr.key(unison.KeyZ, mod.Control)
 		dr.expect(strings.Contains(dr.text(1), "- [ ] Write the spec #docs"), "undo: %q", dr.text(1))
-		// Moving a column right.
+		// Moving a column right, by the button its header shows under the
+		// pointer.
+		dr.do(func() { head = dr.screen.PanelPoint(dr.ed(), dr.ed().BoardPart(1, "name", 0, 0).Center()) })
+		dr.screen.MouseMove(head, mod.None)
+		dr.shot("visual_38_kanban_04_header_buttons.png")
 		press("right", 0, 0)
 		dr.expect(strings.HasPrefix(board(), "In progress:"), "moving To do right: %q", board())
 		dr.shot("visual_38_kanban_05_column_moved.png")
@@ -756,7 +768,7 @@ var scenarios = []scenario{
 			"after dragging the parser card into Done: %q", board())
 		dr.shot("visual_38_kanban_17_card_dragged.png")
 		// Dragging the In progress column past Done by its header.
-		var head, tail geom.Point
+		var tail geom.Point
 		dr.do(func() {
 			head = dr.screen.PanelPoint(dr.ed(), dr.ed().BoardPart(1, "name", 0, 0).Center())
 			last := dr.ed().BoardPart(1, "name", 2, 0)
@@ -816,12 +828,22 @@ var scenarios = []scenario{
 // runScenario runs one scenario and returns what went wrong. after, when
 // set, checks the window the scenario ended with.
 func runScenario(scn scenario, out, theme string, after func(dr *driver)) (fails, shots []string) {
-	dr, err := startDriver(scn.md, theme, storyWidth, storyHeight)
+	dr, err := startDriver(scn.md, theme, kvitui.SystemForm(), storyWidth, storyHeight)
 	if err != nil {
 		return []string{err.Error()}, nil
 	}
 	defer dr.stop()
 	dr.out = out
+	dr.play(scn)
+	if after != nil {
+		after(dr)
+	}
+	return dr.fails, dr.shots
+}
+
+// play runs a scenario's steps in the driver's window, adding what goes
+// wrong to dr.fails.
+func (dr *driver) play(scn scenario) {
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -833,10 +855,6 @@ func runScenario(scn scenario, out, theme string, after func(dr *driver)) (fails
 	for _, e := range dr.screen.Errors() {
 		dr.fails = append(dr.fails, "unison: "+e.Error())
 	}
-	if after != nil {
-		after(dr)
-	}
-	return dr.fails, dr.shots
 }
 
 // runScenarios runs the named scenario, or every one for "all", printing

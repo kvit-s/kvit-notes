@@ -30,6 +30,7 @@ type colDragState struct {
 	block  int64
 	from   int
 	start  geom.Point
+	at     geom.Point // the pointer in editor coordinates while dragging
 	active bool
 	slot   int // the insert-before gap, -1 for none
 }
@@ -39,7 +40,7 @@ type colDragState struct {
 // past the last column.
 func (e *Editor) columnSlotAt(i int, where geom.Point) int {
 	bl := e.board(i)
-	p := where.Sub(e.boardOrigin(i))
+	p := e.boardDragPoint(i, where).Sub(e.boardOrigin(i))
 	for ci, cb := range bl.cols {
 		if p.X < cb.r.X+cb.r.Width/2 {
 			return ci
@@ -61,6 +62,7 @@ func columnDropIndex(from, slot int) int {
 // dragColumn follows the pointer while a column header is dragged.
 func (e *Editor) dragColumn(where geom.Point) {
 	cd := e.colDrag
+	cd.at = where
 	dv := where.Sub(cd.start)
 	if !cd.active && dv.X*dv.X+dv.Y*dv.Y > e.px(dragThreshold)*e.px(dragThreshold) {
 		cd.active = true
@@ -74,6 +76,7 @@ func (e *Editor) dragColumn(where geom.Point) {
 		return
 	}
 	cd.slot = e.columnSlotAt(i, where)
+	e.keepScrollingBoard()
 }
 
 // dropColumn ends a press on a column header: a click renames the column,
@@ -111,6 +114,7 @@ func (e *Editor) openColumnRename(i, ci int) {
 	}
 	name := bl.board.Columns[ci].Name
 	cb := bl.cols[ci]
+	e.revealColumn(i, ci)
 	e.editBoardText(i, cb.name, "Column name", name, func(text string) string {
 		if text == "" {
 			return ""
@@ -182,6 +186,9 @@ func (e *Editor) drawCardGhost(gc *unison.Canvas, i int, bl *boardLayout) {
 // boardCardAt is the card under a point in row i, in the editor's
 // coordinates.
 func (e *Editor) boardCardAt(i int, where geom.Point) (int, int, bool) {
+	if !e.inBoardView(i, where) {
+		return 0, 0, false
+	}
 	bl := e.board(i)
 	p := where.Sub(e.boardOrigin(i))
 	for _, c := range bl.cards {
@@ -192,17 +199,31 @@ func (e *Editor) boardCardAt(i int, where geom.Point) (int, int, bool) {
 	return 0, 0, false
 }
 
+// boardHeaderAt is the column whose header is under a point in row i, in the
+// editor's coordinates, or -1.
+func (e *Editor) boardHeaderAt(i int, where geom.Point) int {
+	if !e.inBoardView(i, where) {
+		return -1
+	}
+	p := where.Sub(e.boardOrigin(i))
+	return slices.IndexFunc(e.board(i).cols, func(cb colBox) bool { return p.In(cb.head) })
+}
+
 // updateBoardHover tracks the card under the pointer, whose add-tag and due
-// affordances the layout shows.
+// affordances the layout shows, or the column's header, whose buttons it
+// shows.
 func (e *Editor) updateBoardHover(where geom.Point) {
 	id, col, idx := int64(0), -1, -1
 	if i := e.rowAt(where); i >= 0 && e.boardShows(i) {
 		if c, k, ok := e.boardCardAt(i, where); ok {
 			id, col, idx = e.Doc.Blocks[i].ID, c, k
+		} else if c := e.boardHeaderAt(i, where); c >= 0 {
+			id, col = e.Doc.Blocks[i].ID, c
 		}
 	}
 	if id != e.boardHoverID || col != e.boardHoverCol || idx != e.boardHoverIdx {
 		e.boardHoverID, e.boardHoverCol, e.boardHoverIdx = id, col, idx
+		e.boardHeadDrawn = false
 		e.MarkForRedraw()
 	}
 }
@@ -411,6 +432,7 @@ func (e *Editor) BeginTagEdit(i, col, index int) {
 	}
 	id := e.Doc.Blocks[i].ID
 	e.closeTagEdit()
+	e.revealColumn(i, col)
 	t := &tagEditState{block: id, col: col, index: index, highlight: -1}
 	e.tagEdit = t
 	field := kvitui.NewField(e.ui)
@@ -468,7 +490,7 @@ func (e *Editor) BeginTagEdit(i, col, index int) {
 		OnPressOutside: func() { e.closeTagEdit() },
 		Place: func(bounds geom.Rect, size geom.Size) geom.Rect {
 			r := w.Content().RectFromRoot(at)
-			return geom.NewRect(r.X, r.Y, max(r.Width, e.px(150)), size.Height)
+			return placeBoardField(bounds, r, e.px(150), size.Height)
 		}})
 	unison.InvokeTask(func() { field.Focus() })
 }
@@ -487,7 +509,8 @@ func (e *Editor) refreshTagChoices() {
 		if k >= 6 {
 			break
 		}
-		b := kvitui.NewButton(e.ui, "#"+choice)
+		b := kvitui.NewButton(e.ui, "#"+kvitui.PlainMenuText(choice))
+		b.Verbatim = true
 		b.Form = kvitui.ButtonQuiet
 		if k == t.highlight {
 			b.Form = kvitui.ButtonPrimary
@@ -632,6 +655,7 @@ func (e *Editor) OpenDuePicker(i, col, index int) {
 	}
 	card := board.Columns[col].Cards[index]
 	e.closeDuePicker()
+	e.revealColumn(i, col)
 	year, monthNow, _ := time.Now().Date()
 	month := int(monthNow)
 	selected := strings.TrimSpace(card.Due)
@@ -680,7 +704,7 @@ func (e *Editor) OpenDuePicker(i, col, index int) {
 		OnPressOutside: func() { e.closeDuePicker() },
 		Place: func(bounds geom.Rect, size geom.Size) geom.Rect {
 			r := w.Content().RectFromRoot(at)
-			return geom.NewRect(r.X, r.Y, max(r.Width, e.px(200)), size.Height)
+			return placeBoardField(bounds, r, e.px(200), size.Height)
 		}})
 }
 
@@ -884,7 +908,8 @@ func (e *Editor) OpenCardDetails(i, col, index int) {
 			}
 			ci := ci
 			name := c.Name
-			b := kvitui.NewButton(e.ui, name)
+			b := kvitui.NewButton(e.ui, kvitui.PlainMenuText(name))
+			b.Verbatim = true
 			b.Explanation = "Move this card to " + name
 			b.OnClick = func() {
 				settled = true

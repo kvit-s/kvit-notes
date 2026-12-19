@@ -14,6 +14,8 @@ package editor
 //
 // A table wider than its room scrolls through the same offset, scrollbar and
 // wheel (tablescroll.go): its viewport is its room and its content the grid.
+// So does a task board wider than the note, with an offset of its own
+// (boardscroll.go).
 
 import (
 	"github.com/richardwilkes/toolbox/v2/geom"
@@ -49,8 +51,11 @@ func (e *Editor) codeNoWrap(b *Block) bool {
 }
 
 // codeViewport is the visible width of block i's code text, or of a
-// scrolling table's grid.
+// scrolling table's grid or board's columns.
 func (e *Editor) codeViewport(i int) float32 {
+	if e.boardShows(i) {
+		return e.boardRoom()
+	}
 	if _, ok := e.tableScrolls(i); ok {
 		return e.tableRoom(i)
 	}
@@ -58,8 +63,11 @@ func (e *Editor) codeViewport(i int) float32 {
 }
 
 // codeContent is the width of block i's unwrapped text, or of a scrolling
-// table's grid.
+// table's grid or board's columns.
 func (e *Editor) codeContent(i int) float32 {
+	if e.boardShows(i) {
+		return e.board(i).width
+	}
 	if g, ok := e.tableScrolls(i); ok {
 		return g.width()
 	}
@@ -68,13 +76,16 @@ func (e *Editor) codeContent(i int) float32 {
 }
 
 // scrollsAcross reports whether block i can scroll sideways: code, or a
-// table wider than its room.
+// table or a board wider than its room.
 func (e *Editor) scrollsAcross(i int) bool {
 	if i < 0 || i >= len(e.Doc.Blocks) {
 		return false
 	}
 	if _, ok := e.tableScrolls(i); ok {
 		return true
+	}
+	if e.boardShows(i) {
+		return e.boardScrolls(i)
 	}
 	return e.codeNoWrap(&e.Doc.Blocks[i])
 }
@@ -87,14 +98,23 @@ func (e *Editor) codeMaxScroll(i int) float32 {
 	return max(0, e.codeContent(i)-e.codeViewport(i))
 }
 
+// offsets are the scroll offsets block i's is kept with: the boards' while it
+// is drawn as a board, and the code blocks' and tables' otherwise.
+func (e *Editor) offsets(i int) map[int64]float32 {
+	if e.boardShows(i) {
+		return e.boardScroll
+	}
+	return e.codeScroll
+}
+
 // codeScrollOf is block id's horizontal scroll offset, clamped.
 func (e *Editor) codeScrollOf(id int64) float32 {
-	s, ok := e.codeScroll[id]
-	if !ok || s <= 0 {
-		return 0
-	}
 	i := e.Doc.Index(id)
 	if i < 0 {
+		return 0
+	}
+	s := e.offsets(i)[id]
+	if s <= 0 {
 		return 0
 	}
 	if max := e.codeMaxScroll(i); s > max {
@@ -111,28 +131,29 @@ func (e *Editor) setCodeScroll(id int64, scroll float32) {
 	}
 	mx := e.codeMaxScroll(i)
 	scroll = min(max(scroll, 0), mx)
-	if scroll == e.codeScrollOf(id) && e.codeScroll[id] == scroll {
+	offsets := e.offsets(i)
+	if scroll == e.codeScrollOf(id) && offsets[id] == scroll {
 		return
+	}
+	if e.boardShows(i) {
+		e.endBoardFields()
 	}
 	if e.tableField != nil && e.tableCellIn(id) {
 		// The field over a live cell does not move with the grid, so
 		// scrolling a table ends the edit and keeps what was typed.
 		e.commitTableField()
 	}
-	if e.codeScroll == nil {
-		e.codeScroll = map[int64]float32{}
-	}
 	if scroll == 0 {
-		delete(e.codeScroll, id)
+		delete(offsets, id)
 	} else {
-		e.codeScroll[id] = scroll
+		offsets[id] = scroll
 	}
 	e.MarkForRedraw()
 }
 
 // codeScrollDX is how far block i's text shifts left: its scroll offset.
 func (e *Editor) codeScrollDX(i int) float32 {
-	if i < 0 || i >= len(e.Doc.Blocks) || !e.codeNoWrap(&e.Doc.Blocks[i]) {
+	if i < 0 || i >= len(e.Doc.Blocks) || !e.codeNoWrap(&e.Doc.Blocks[i]) || e.boardShows(i) {
 		return 0
 	}
 	return e.codeScrollOf(e.Doc.Blocks[i].ID)
@@ -186,7 +207,7 @@ func (e *Editor) ensureCodeCaretVisible(i int) {
 // ensureCodePointVisible scrolls block i's code so a pointer at editor x
 // shows, for dragging a selection past the viewport's edge.
 func (e *Editor) ensureCodePointVisible(i int, x float32) {
-	if i < 0 || i >= len(e.Doc.Blocks) || !e.codeNoWrap(&e.Doc.Blocks[i]) {
+	if i < 0 || i >= len(e.Doc.Blocks) || !e.codeNoWrap(&e.Doc.Blocks[i]) || e.boardShows(i) {
 		return
 	}
 	b := &e.Doc.Blocks[i]
@@ -215,6 +236,9 @@ func (e *Editor) ensureCodePointVisible(i int, x float32) {
 func (e *Editor) codeBarRect(i int) (geom.Rect, bool) {
 	if i >= 0 && i < len(e.Doc.Blocks) && e.Doc.Blocks[i].Kind == Table {
 		return e.tableBarRect(i)
+	}
+	if i >= 0 && i < len(e.Doc.Blocks) && e.boardShows(i) {
+		return e.boardBarRect(i)
 	}
 	if i < 0 || i >= len(e.Doc.Blocks) || !e.codeNoWrap(&e.Doc.Blocks[i]) || e.Printing {
 		return geom.Rect{}, false
@@ -296,12 +320,14 @@ func (e *Editor) codeWheel(i int, delta geom.Point, mods mod.Modifiers) bool {
 	return e.codeScrollOf(id) != before
 }
 
-// wheel scrolls what is under the pointer: a code block's long line or a
-// wide table across, a zoomed diagram in its window, and everything else in
+// wheel scrolls what is under the pointer: a code block's long line, a wide
+// table or a wide board across, a zoomed diagram in its window, and everything else in
 // the region the editor is in.
 func (e *Editor) wheel(where, delta geom.Point, mods mod.Modifiers) bool {
 	if i := e.rowAt(where); i >= 0 {
 		if e.codeWheel(i, delta, mods) {
+			// Another card or column is under the pointer now.
+			e.updateBoardHover(where)
 			return true
 		}
 	}
