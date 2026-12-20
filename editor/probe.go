@@ -143,7 +143,7 @@ func headerColumn(part string) (int, bool) {
 }
 
 // UndoSteps is how many steps Undo can take back.
-func (d *Doc) UndoSteps() int { return len(d.undo) }
+func (d *Doc) UndoSteps() int { return len(d.history.undo) }
 
 // CaretLineColumn is the caret's 1-based line and column within its block's
 // display text: the line breaks are the display text's own newlines, as the

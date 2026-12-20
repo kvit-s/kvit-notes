@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -19,23 +20,6 @@ type Pos struct {
 	Block int64
 	Off   int
 }
-
-// DocState is what undo restores: every block, and where the caret was.
-type DocState struct {
-	Blocks []Block
-	Caret  Pos
-	Anchor Pos
-}
-
-type undoEntry struct {
-	before, after DocState
-	kind          string
-	block         int64
-	at            time.Time
-	chars         int
-}
-
-const undoLimit = 200
 
 type Doc struct {
 	Blocks []Block
@@ -50,7 +34,14 @@ type Doc struct {
 	// nothing clicked yet).
 	Focused bool
 
-	undo, redo []undoEntry
+	history undoHistory
+	// found is where Index last found two blocks. It is read and written
+	// atomically, so that a note can still be read from several goroutines
+	// at once.
+	found [2]int32
+	// asSeen and asWritten are the counts of each block, for Stats and for
+	// Words.
+	asSeen, asWritten noteCounts
 	// Now is the clock, replaceable in tests.
 	Now func() time.Time
 	// ReadOnly refuses every change: the caret moves and text can be
@@ -66,9 +57,20 @@ func NewDoc(blocks []Block) *Doc {
 	return &Doc{Blocks: blocks, Now: time.Now}
 }
 
+// Index is where block id is in Blocks, or -1. One key asks many times for the
+// block with the caret, and each row in a selection for the blocks at its two
+// ends, so the two places last found are looked at first, rather than reading
+// a long note from its start each time.
 func (d *Doc) Index(id int64) int {
+	for k := range d.found {
+		if i := int(atomic.LoadInt32(&d.found[k])); i < len(d.Blocks) && d.Blocks[i].ID == id {
+			return i
+		}
+	}
 	for i := range d.Blocks {
 		if d.Blocks[i].ID == id {
+			atomic.StoreInt32(&d.found[1], atomic.LoadInt32(&d.found[0]))
+			atomic.StoreInt32(&d.found[0], int32(i))
 			return i
 		}
 	}
@@ -83,93 +85,6 @@ func (d *Doc) Block(id int64) *Block {
 }
 
 func (d *Doc) CaretBlock() *Block { return d.Block(d.Caret.Block) }
-
-func (d *Doc) snapshot() DocState {
-	return DocState{Blocks: slices.Clone(d.Blocks), Caret: d.Caret, Anchor: d.Anchor}
-}
-
-func (d *Doc) restore(s DocState) {
-	d.Blocks = slices.Clone(s.Blocks)
-	d.Caret, d.Anchor = s.Caret, s.Anchor
-	d.Focused = d.Block(d.Caret.Block) != nil
-	d.Dirty = true
-}
-
-// Edit runs fn as one undoable step. Consecutive typing in one block merges
-// into one step while the keystrokes are under 500 ms apart and each adds
-// fewer than 20 characters.
-func (d *Doc) Edit(kind string, fn func()) {
-	if d.ReadOnly {
-		return
-	}
-	before := d.snapshot()
-	fn()
-	d.Dirty = true
-	now := d.Now()
-	if kind == "typing" && len(d.undo) > 0 {
-		top := &d.undo[len(d.undo)-1]
-		if top.kind == "typing" && top.block == d.Caret.Block && now.Sub(top.at) < 500*time.Millisecond && top.chars < 20 {
-			top.after = d.snapshot()
-			top.at = now
-			top.chars++
-			d.redo = nil
-			return
-		}
-	}
-	d.undo = append(d.undo, undoEntry{before: before, after: d.snapshot(), kind: kind, block: d.Caret.Block, at: now, chars: 1})
-	if len(d.undo) > undoLimit {
-		d.undo = d.undo[1:]
-	}
-	d.redo = nil
-}
-
-// Seal ends typing merge, so the next keystroke starts a new undo step
-// (a click elsewhere or a caret move does this).
-func (d *Doc) Seal() {
-	if len(d.undo) > 0 {
-		d.undo[len(d.undo)-1].kind += "/sealed"
-	}
-}
-
-// Begin and Commit bracket a gesture that changes the document several times
-// but must undo as one step (a drag that reorders blocks live).
-func (d *Doc) Begin() DocState { return d.snapshot() }
-
-func (d *Doc) Commit(kind string, before DocState) {
-	if d.ReadOnly {
-		return
-	}
-	d.undo = append(d.undo, undoEntry{before: before, after: d.snapshot(), kind: kind, at: d.Now()})
-	d.redo = nil
-	d.Dirty = true
-}
-
-// CanUndo and CanRedo report whether Undo and Redo would change the note.
-func (d *Doc) CanUndo() bool { return len(d.undo) > 0 && !d.ReadOnly }
-
-func (d *Doc) CanRedo() bool { return len(d.redo) > 0 && !d.ReadOnly }
-
-func (d *Doc) Undo() bool {
-	if len(d.undo) == 0 || d.ReadOnly {
-		return false
-	}
-	e := d.undo[len(d.undo)-1]
-	d.undo = d.undo[:len(d.undo)-1]
-	d.redo = append(d.redo, e)
-	d.restore(e.before)
-	return true
-}
-
-func (d *Doc) Redo() bool {
-	if len(d.redo) == 0 || d.ReadOnly {
-		return false
-	}
-	e := d.redo[len(d.redo)-1]
-	d.redo = d.redo[:len(d.redo)-1]
-	d.undo = append(d.undo, e)
-	d.restore(e.after)
-	return true
-}
 
 func runes(s string) []rune { return []rune(s) }
 
@@ -1100,14 +1015,6 @@ func wordAt(r []rune, off int) (int, int) {
 		b++
 	}
 	return a, b
-}
-
-func (d *Doc) Words() (words, chars int) {
-	for _, b := range d.Blocks {
-		chars += len(runes(b.Text))
-		words += len(strings.Fields(b.Text))
-	}
-	return
 }
 
 // colorSpanAt is the innermost colour span holding the selection, or false.

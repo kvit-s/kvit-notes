@@ -29,34 +29,92 @@ type tocEntry struct {
 	slug  string
 }
 
-// tocEntries are the note's headings, with the anchors links reach them by.
-func (d *Doc) tocEntries() []tocEntry {
-	var out []tocEntry
-	var hs []links.Heading
-	for i := range d.Blocks {
-		b := &d.Blocks[i]
-		level := 0
-		switch b.Kind {
-		case Heading1:
-			level = 1
-		case Heading2:
-			level = 2
-		case Heading3:
-			level = 3
-		case Heading4:
-			level = 4
+// headingLevel is 1 to 4 for the four headings, and 0 for another block.
+func headingLevel(k Kind) int {
+	switch k {
+	case Heading1:
+		return 1
+	case Heading2:
+		return 2
+	case Heading3:
+		return 3
+	case Heading4:
+		return 4
+	}
+	return 0
+}
+
+// tocHeading is a heading the entries were worked out from: its block's
+// index, kind and Markdown, and its text with the markers taken out.
+type tocHeading struct {
+	block  int
+	kind   Kind
+	source string
+	text   string
+}
+
+// tocKept is the note's headings as last read, what was made of them, and
+// whether the Markdown has been made.
+type tocKept struct {
+	headings []tocHeading
+	entries  []tocEntry
+	markdown string
+	written  bool
+}
+
+// tocEntries are the note's headings, with the anchors links reach them by,
+// in a list the caller must not change. They are worked out again only when a
+// heading has changed, since each key asks for them in a note that has a
+// table of contents.
+func (e *Editor) tocEntries() []tocEntry {
+	c := &e.toc
+	n, same := 0, true
+	for i := range e.Doc.Blocks {
+		b := &e.Doc.Blocks[i]
+		if headingLevel(b.Kind) == 0 {
+			continue
 		}
+		if n == len(c.headings) || c.headings[n].block != i || c.headings[n].kind != b.Kind || c.headings[n].source != b.Text {
+			same = false
+			break
+		}
+		n++
+	}
+	if same && n == len(c.headings) {
+		return c.entries
+	}
+	was := c.headings
+	*c = tocKept{}
+	var hs []links.Heading
+	for i := range e.Doc.Blocks {
+		b := &e.Doc.Blocks[i]
+		level := headingLevel(b.Kind)
 		if level == 0 {
 			continue
 		}
-		t := PlainText(b.Text)
-		out = append(out, tocEntry{level: level, text: t, block: i})
-		hs = append(hs, links.Heading{Block: i, Text: t})
+		h := tocHeading{block: i, kind: b.Kind, source: b.Text}
+		if k := len(c.headings); k < len(was) && was[k].source == b.Text {
+			h.text = was[k].text
+		} else {
+			h.text = PlainText(b.Text)
+		}
+		c.headings = append(c.headings, h)
+		c.entries = append(c.entries, tocEntry{level: level, text: h.text, block: i})
+		hs = append(hs, links.Heading{Block: i, Text: h.text})
 	}
 	for i, a := range links.Anchors(hs) {
-		out[i].slug = a
+		c.entries[i].slug = a
 	}
-	return out
+	return c.entries
+}
+
+// tocBody is what a table of contents holds for the note's headings.
+func (e *Editor) tocBody() string {
+	entries := e.tocEntries()
+	if !e.toc.written {
+		e.toc.markdown, e.toc.written = tocMarkdown(entries), true
+	}
+	return e.toc.markdown
 }
 
 // tocMarkdown is a table of contents' body: a list of links to the
@@ -70,8 +128,9 @@ func tocMarkdown(entries []tocEntry) string {
 		top = min(top, en.level)
 	}
 	var lines []string
+	escape := strings.NewReplacer("[", `\[`, "]", `\]`)
 	for _, en := range entries {
-		label := strings.NewReplacer("[", `\[`, "]", `\]`).Replace(en.text)
+		label := escape.Replace(en.text)
 		if label == "" {
 			label = "(untitled)"
 		}
@@ -84,17 +143,15 @@ func tocMarkdown(entries []tocEntry) string {
 // undo history, leaving alone one the caret is in.
 func (e *Editor) syncTocs() {
 	d := e.Doc
-	var md string
-	done := false
+	if d.ReadOnly {
+		return
+	}
 	for i := range d.Blocks {
 		b := &d.Blocks[i]
-		if !isToc(b) || (d.Focused && d.Caret.Block == b.ID) || d.ReadOnly {
+		if !isToc(b) || (d.Focused && d.Caret.Block == b.ID) {
 			continue
 		}
-		if !done {
-			md, done = tocMarkdown(d.tocEntries()), true
-		}
-		if b.Text != md {
+		if md := e.tocBody(); b.Text != md {
 			b.Text = md
 			d.Dirty = true
 		}
@@ -121,7 +178,7 @@ func (e *Editor) tocShows(i int) bool {
 
 // tocHeight is the card's row height.
 func (e *Editor) tocHeight() float32 {
-	n := max(1, len(e.Doc.tocEntries()))
+	n := max(1, len(e.tocEntries()))
 	return e.px(codeRowTop+2*tocPad+tocLabel+codeRowBottom) + float32(n)*e.px(tocEntryH)
 }
 
@@ -139,7 +196,7 @@ func (e *Editor) tocEntryAt(i int, where geom.Point) int {
 		return -1
 	}
 	k := int((where.Y - c.Y - e.px(tocPad+tocLabel)) / e.px(tocEntryH))
-	if where.Y < c.Y+e.px(tocPad+tocLabel) || k >= len(e.Doc.tocEntries()) {
+	if where.Y < c.Y+e.px(tocPad+tocLabel) || k >= len(e.tocEntries()) {
 		return -1
 	}
 	return k
@@ -158,7 +215,7 @@ func (e *Editor) drawToc(gc *unison.Canvas, i int) {
 	x, y := c.X+e.px(tocPad), c.Y+e.px(tocPad)
 	e.label("Contents", e.chrome(kvitui.RoleSmall, text.Bold, t.TextMuted)).Draw(gc, x, y)
 	y += e.px(tocLabel)
-	entries := e.Doc.tocEntries()
+	entries := e.tocEntries()
 	if len(entries) == 0 {
 		e.label("No headings yet.", e.chrome(kvitui.RoleBody, text.Regular, t.TextFaint)).Draw(gc, x, y)
 		return

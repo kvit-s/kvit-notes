@@ -12,7 +12,6 @@ package editor
 
 import (
 	"github.com/kvit-s/kvit-notes/query"
-	"maps"
 	"math"
 	"sync/atomic"
 	"time"
@@ -83,6 +82,8 @@ type Editor struct {
 	duePick        *duePickState // a card's date picker, open or nil
 	// marks are the find bar's matches by block, drawn behind the text.
 	marks map[int64][]Mark
+	// markList are the matches as SetMarks was last given them.
+	markList []Mark
 	// Printing lays the note out for pages: no gutter, no side margins, and
 	// none of the controls a reader presses on screen.
 	Printing bool
@@ -192,10 +193,11 @@ type Editor struct {
 	diagPan  *diagramPan            // a press on a diagram, until let go
 
 	layouts    map[int64]cachedLayout
-	tops       []float32 // the top of each block's row, in the editor's coordinates
-	heights    []float32 // the height of each block's row
-	laidWidth  float32   // the width the rows were measured at
-	generation int       // bumped when the theme or typography changes
+	tops       []float32    // the top of each block's row, in the editor's coordinates
+	heights    []float32    // the height of each block's row
+	rows       measuredRows // what the tops and heights were worked out from (rows.go)
+	laidWidth  float32      // the width the rows were measured at
+	generation int          // bumped when the theme or typography changes
 
 	goalX   float32 // the x Up and Down keep to
 	hasGoal bool
@@ -218,6 +220,7 @@ type Editor struct {
 	// tocHover is the table of contents entry under the pointer, -1 for
 	// none.
 	tocHover int
+	toc      tocKept  // the headings, for tables of contents (toc.go)
 	recent   []string // the / menu's recently used entries, newest first
 	// copied is the copy control that says "Copied", just after it put
 	// text on the clipboard, or nothing; copiedGen counts the copies, so the
@@ -282,6 +285,7 @@ func (e *Editor) SetDoc(doc *Doc) {
 	e.endGestures()
 	e.Doc = doc
 	e.StillPicture()
+	e.rows = measuredRows{}
 	clear(e.layouts)
 	clear(e.pictures)
 	clear(e.grids)
@@ -394,9 +398,9 @@ func (e *Editor) clearBlockSel() {
 	e.selectAllN = 0
 }
 
-// changed re-measures the rows after the note, the caret or the selection
-// changed, asks for a new layout when the note's height changed, and
-// redraws.
+// changed brings the rows up to date after the note, the caret or the
+// selection changed (measure, in rows.go), asks for a new layout when the
+// note's height changed, and redraws.
 func (e *Editor) changed() {
 	e.syncTocs()
 	clear(e.queryFresh)
@@ -675,45 +679,6 @@ func (e *Editor) rowHeight(i int) float32 {
 		return h
 	}
 	return top + bottom + e.layout(i).height()
-}
-
-// measure works out the top and height of every row at the current width.
-func (e *Editor) measure() {
-	d := e.Doc
-	n := len(d.Blocks)
-	e.tops = e.tops[:0]
-	e.heights = e.heights[:0]
-	y := e.margin()
-	for i := 0; i < n; i++ {
-		h := e.rowHeight(i)
-		e.tops = append(e.tops, y)
-		e.heights = append(e.heights, h)
-		y += h + e.measureDecorations(i) + e.gapAfter(i)
-	}
-	e.pruneDiagrams()
-	// Forget the layouts of blocks that are gone.
-	if len(e.layouts) > 2*n+16 {
-		live := make(map[int64]bool, n)
-		for _, b := range d.Blocks {
-			live[b.ID] = true
-		}
-		for id := range e.layouts {
-			if !live[id] {
-				delete(e.layouts, id)
-			}
-		}
-	}
-	// Forget the horizontal scroll of blocks that are gone.
-	if len(e.codeScroll)+len(e.boardScroll) > 0 {
-		live := make(map[int64]bool, n)
-		for _, b := range d.Blocks {
-			live[b.ID] = true
-		}
-		gone := func(id int64, _ float32) bool { return !live[id] }
-		maps.DeleteFunc(e.codeScroll, gone)
-		maps.DeleteFunc(e.boardScroll, gone)
-	}
-	e.afterMeasure()
 }
 
 // total is the height of every row, with the space above the first.

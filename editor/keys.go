@@ -98,7 +98,7 @@ func (e *Editor) handleKey(key unison.KeyCode, ctrl, shift, alt bool) bool {
 	}
 	if e.drag != nil && e.drag.active && key == unison.KeyEscape {
 		d.restore(e.drag.before)
-		d.Dirty = len(d.undo) > 0
+		d.Dirty = len(d.history.undo) > 0
 		e.drag = nil
 		return true
 	}

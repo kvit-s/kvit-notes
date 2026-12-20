@@ -210,8 +210,8 @@ func TestUndoMergesTyping(t *testing.T) {
 	}
 	now = now.Add(2 * time.Second) // a pause starts a new step
 	d.InsertText("d")
-	if len(d.undo) != 2 {
-		t.Fatalf("undo steps: %d", len(d.undo))
+	if len(d.history.undo) != 2 {
+		t.Fatalf("undo steps: %d", len(d.history.undo))
 	}
 	d.Undo()
 	if d.Blocks[0].Text != "xabc" {

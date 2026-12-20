@@ -44,7 +44,7 @@ func (e *Editor) drawnText(id int64) (string, bool) {
 	b := &e.Doc.Blocks[idx]
 	switch {
 	case isToc(b):
-		entries := e.Doc.tocEntries()
+		entries := e.tocEntries()
 		lines := make([]string, 0, len(entries))
 		for _, en := range entries {
 			lines = append(lines, en.text)
@@ -324,7 +324,7 @@ func lineBase(lines []string, line int) int {
 // point, in its own layout for the offset within it.
 func (e *Editor) tocOffsetAt(i int, where geom.Point) (int64, int, bool) {
 	b := &e.Doc.Blocks[i]
-	entries := e.Doc.tocEntries()
+	entries := e.tocEntries()
 	k := e.tocEntryAt(i, where)
 	if k < 0 || k >= len(entries) {
 		return 0, 0, false
@@ -522,7 +522,7 @@ func (e *Editor) drawnRelease(i int, where geom.Point) bool {
 	switch {
 	case isToc(b) && e.tocShows(i):
 		if k := e.tocEntryAt(i, where); k >= 0 {
-			e.goToHeading(e.Doc.tocEntries()[k].block)
+			e.goToHeading(e.tocEntries()[k].block)
 		}
 		return true
 	case isQuery(b) && e.queryShows(i):

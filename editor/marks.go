@@ -6,8 +6,10 @@ package editor
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
+	"github.com/kvit-s/kvit-notes/internal/realign"
 	"github.com/richardwilkes/toolbox/v2/geom"
 )
 
@@ -18,11 +20,35 @@ type Mark struct {
 	Current    bool
 }
 
-// SetMarks replaces the matches drawn; nil takes them all away.
+// SetMarks replaces the matches drawn; nil takes them all away. The find bar
+// sets them again at every key typed in the note, thousands in a long one, so
+// only the blocks whose matches are not the ones they had are touched.
 func (e *Editor) SetMarks(marks []Mark) {
-	e.marks = map[int64][]Mark{}
-	for _, m := range marks {
-		e.marks[m.Block] = append(e.marks[m.Block], m)
+	was := e.markList
+	head, tail := realign.Ends(len(was), len(marks), func(i, j int) bool { return was[i] == marks[j] })
+	changed := map[int64]bool{}
+	for _, part := range [][]Mark{was[head : len(was)-tail], marks[head : len(marks)-tail]} {
+		for _, m := range part {
+			changed[m.Block] = true
+		}
+	}
+	if len(changed) > 0 {
+		if e.marks == nil {
+			e.marks = map[int64][]Mark{}
+		}
+		if e.rows.marked == nil {
+			e.rows.marked = map[int64]bool{}
+		}
+		for id := range changed {
+			delete(e.marks, id)
+			e.rows.marked[id] = true
+		}
+		for _, m := range marks {
+			if changed[m.Block] {
+				e.marks[m.Block] = append(e.marks[m.Block], m)
+			}
+		}
+		e.markList = slices.Clone(marks)
 	}
 	e.MarkForRedraw()
 }

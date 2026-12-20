@@ -10,6 +10,12 @@ and this project adheres to
 
 ### Fixed
 
+- Typing in a long note is much faster, which shows most with a dictation
+  tool that sends a whole sentence of keys at once. In a note of 1,000 KB each
+  character took about 140 ms, and now takes about 1 ms, with the outline shown
+  or the find bar open as well.
+- Undo takes far less memory in a long note. 200 steps in a note of 1,000 KB
+  took about 760 MB, and more as editing went on; they now take about 2 MB.
 - The last six searches are listed under the search field while it is empty
   and has the caret. The list was there before but never drawn. Down moves
   into it, Enter or a click searches again, and Escape closes it.

@@ -147,7 +147,7 @@ func (e *Editor) RemoveLinkAt(pos Pos) bool {
 // Headings are the note's headings for the link dialog's heading list:
 // each one's level, text and the anchor a link reaches it by.
 func (e *Editor) Headings() (levels []int, texts, anchors []string) {
-	for _, en := range e.Doc.tocEntries() {
+	for _, en := range e.tocEntries() {
 		levels = append(levels, en.level)
 		texts = append(texts, en.text)
 		anchors = append(anchors, en.slug)
@@ -158,7 +158,7 @@ func (e *Editor) Headings() (levels []int, texts, anchors []string) {
 // GoToAnchor puts the caret at the heading a "#anchor" names, and reports
 // whether there is one.
 func (e *Editor) GoToAnchor(anchor string) bool {
-	for _, en := range e.Doc.tocEntries() {
+	for _, en := range e.tocEntries() {
 		if en.slug == anchor {
 			e.goToHeading(en.block)
 			return true
@@ -170,7 +170,7 @@ func (e *Editor) GoToAnchor(anchor string) bool {
 // GoToHeading puts the caret at the heading a heading's text names, as
 // [[note#Heading]] does, and reports whether there is one.
 func (e *Editor) GoToHeading(heading string) bool {
-	entries := e.Doc.tocEntries()
+	entries := e.tocEntries()
 	var hs []links.Heading
 	for _, en := range entries {
 		hs = append(hs, links.Heading{Block: en.block, Text: en.text})

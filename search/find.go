@@ -39,6 +39,11 @@ type Options struct {
 	Within Domain
 }
 
+// Allows reports whether a match is inside the part of the note the search is
+// limited to. A caller that keeps what Scan found in each block, as the find
+// bar does, gives each match its block first.
+func (o Options) Allows(m Match) bool { return o.Within == nil || o.Within.contains(m) }
+
 // Match is one match: a range of the display text of one block.
 type Match struct {
 	Block  int // the block's index in the note
@@ -110,7 +115,7 @@ func (p *Pattern) Find(texts []string) []Match {
 		if p.opts.Within != nil {
 			kept := out[:n]
 			for _, m := range out[n:] {
-				if p.opts.Within.contains(m) {
+				if p.opts.Allows(m) {
 					kept = append(kept, m)
 				}
 			}

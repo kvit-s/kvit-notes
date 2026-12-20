@@ -34,9 +34,10 @@ type outlineRowItem struct {
 	block    int64 // the heading block's id
 	index    int   // its place in the note
 	level    int   // 1 to 4
-	text     string
-	depth    int  // how far it is indented: the headings above it it is under
-	children bool // headings are under it
+	source   string
+	text     string // source as it is drawn
+	depth    int    // how far it is indented: the headings above it it is under
+	children bool   // headings are under it
 }
 
 // Outline is the outline pane.
@@ -59,6 +60,9 @@ type Outline struct {
 	// OnGo scrolls the note to a block.
 	OnGo   func(index int)
 	folded map[int64]bool
+	// headings are the listed headings of the last Refresh, those under a
+	// folded heading with them.
+	headings []outlineRowItem
 }
 
 // NewOutline returns the outline pane for an editor.
@@ -136,14 +140,31 @@ func headingLevel(k editor.Kind) int {
 // Refresh reads the headings again, after the note or the caret changed.
 func (o *Outline) Refresh() {
 	d := o.ed.Doc
-	var all []outlineRowItem
-	for i, b := range d.Blocks {
+	was := o.headings
+	all := make([]outlineRowItem, 0, len(was)+1)
+	for i := range d.Blocks {
+		b := &d.Blocks[i]
 		level := headingLevel(b.Kind)
 		if level == 0 || o.Levels&(1<<(level-1)) == 0 {
 			continue
 		}
-		all = append(all, outlineRowItem{block: b.ID, index: i, level: level, text: editor.PlainText(b.Text)})
+		r := outlineRowItem{block: b.ID, index: i, level: level, source: b.Text}
+		// A long note has thousands of headings and this runs at every key,
+		// so a heading's markers are only looked for when it has changed.
+		// One put in or taken out moves the ones below it by a place.
+		n := len(all)
+		for _, k := range [...]int{n, n - 1, n + 1} {
+			if k >= 0 && k < len(was) && was[k].source == b.Text {
+				r.text = was[k].text
+				break
+			}
+		}
+		if r.text == "" {
+			r.text = editor.PlainText(b.Text)
+		}
+		all = append(all, r)
 	}
+	o.headings = all
 	// Depth is the number of listed headings above a heading that it sits
 	// under; a heading has children when the next one is deeper.
 	var stack []int

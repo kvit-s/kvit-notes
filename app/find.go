@@ -11,13 +11,15 @@ package app
 // persisted. Replace changes the current match and moves to the next; All
 // lists every change for a confirmation first. Escape closes the bar and puts
 // the caret at the current match. The search itself is done by the search
-// package.
+// package. Typing in the note while the bar is open searches again, and only
+// in the blocks that changed.
 
 import (
 	"fmt"
 	"strings"
 
 	"github.com/kvit-s/kvit-notes/editor"
+	"github.com/kvit-s/kvit-notes/internal/realign"
 	"github.com/kvit-s/kvit-notes/search"
 	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 	"github.com/kvit-s/kvit-ui/kvitui/text"
@@ -41,9 +43,16 @@ type finder struct {
 	toggles    map[string]*kvitui.Button
 	hide       func()
 
-	opts    search.Options
-	blocks  []search.Block
+	opts search.Options
+	// blocks are the note's blocks with what was found in each, and foundWith
+	// and foundOpts the query and the options it was found with.
+	blocks    []searchedBlock
+	foundWith string
+	foundOpts search.Options
+	// matches are the matches in the note, inside the domain when one is on,
+	// and marks the same matches as the editor draws them.
 	matches []search.Match
+	marks   []editor.Mark
 	current int
 	invalid bool // the query is a regular expression that does not compile
 
@@ -65,20 +74,43 @@ type textDomainEnds struct {
 	startOff, endOff     int
 }
 
-// searchBlocks are the note's blocks as the search sees them: each one's
-// source and inline spans, a code block's source taken as it is.
+// searchedBlock is a block of the note as it was last searched. The zero value
+// is right for an empty paragraph, which has nothing to find.
+type searchedBlock struct {
+	kind editor.Kind
+	text string
+	// Block is the block as the search sees it, read from the two above.
+	search.Block
+	// matches are the matches in it, inside the domain or not, and places
+	// where each is in its Markdown. Their Block is not set: the note's
+	// matches get it in gather.
+	matches []search.Match
+	places  []textRange
+}
+
+// textRange is a range of a block's Markdown, in runes.
+type textRange struct{ start, end int }
+
+// is reports whether a block reads as it did when it was searched.
+func (s *searchedBlock) is(b *editor.Block) bool { return s.kind == b.Kind && s.text == b.Text }
+
+// searchBlock is a block as the search sees it: its source and inline spans, a
+// code block's source taken as it is, and nothing in a divider.
+func searchBlock(b *editor.Block) search.Block {
+	switch {
+	case b.Kind == editor.Divider:
+		return search.Block{Verbatim: true}
+	case !b.Kind.HasInline():
+		return search.Block{Markdown: b.Text, Verbatim: true}
+	}
+	return search.Block{Markdown: b.Text, Spans: spansOf(b.Text)}
+}
+
+// searchBlocks are the note's blocks as the search sees them.
 func searchBlocks(d *editor.Doc) []search.Block {
 	out := make([]search.Block, len(d.Blocks))
 	for i := range d.Blocks {
-		b := &d.Blocks[i]
-		switch {
-		case b.Kind == editor.Divider:
-			out[i] = search.Block{Verbatim: true}
-		case !b.Kind.HasInline():
-			out[i] = search.Block{Markdown: b.Text, Verbatim: true}
-		default:
-			out[i] = search.Block{Markdown: b.Text, Spans: spansOf(b.Text)}
-		}
+		out[i] = searchBlock(&d.Blocks[i])
 	}
 	return out
 }
@@ -323,24 +355,75 @@ func (f *finder) place(bounds geom.Rect, size geom.Size) geom.Rect {
 	return geom.NewRect(x, r.Y+8, size.Width, size.Height)
 }
 
+// read brings what is known of the note's blocks up to date, and finds the
+// query in those that changed, or in every block when the query or an option
+// did.
+func (f *finder) read() {
+	now := f.w.Editor.Doc.Blocks
+	query, opts := f.query.Text(), f.opts
+	// The domain and the case of a replacement change nothing in what is
+	// found in a block.
+	opts.Within, opts.PreserveCase = nil, false
+	again := query != f.foundWith || opts != f.foundOpts
+	if again {
+		// Another query can find far fewer, so gather does not go on with the
+		// room the last one needed.
+		f.matches, f.marks = nil, nil
+	}
+	f.foundWith, f.foundOpts = query, opts
+	pattern, err := search.Compile(query, opts)
+	f.invalid = err != nil
+	f.blocks = realign.Fit(f.blocks, len(now), func(i, j int) bool { return f.blocks[i].is(&now[j]) })
+	for i := range now {
+		s := &f.blocks[i]
+		same := s.is(&now[i])
+		if same && !again {
+			continue
+		}
+		if !same {
+			*s = searchedBlock{kind: now[i].Kind, text: now[i].Text, Block: searchBlock(&now[i])}
+		}
+		s.matches, s.places = nil, nil
+		if f.invalid {
+			continue
+		}
+		s.matches = pattern.Scan(s.Text())
+		for _, m := range s.matches {
+			s.places = append(s.places, textRange{s.MarkdownPos(m.Start), s.MarkdownPos(m.Start + m.Length)})
+		}
+	}
+}
+
+// gather makes the note's matches of those in its blocks: in order, and inside
+// the domain when one is on.
+func (f *finder) gather() {
+	now := f.w.Editor.Doc.Blocks
+	was := f.matches
+	f.matches, f.marks = was[:0], f.marks[:0]
+	for i := range f.blocks {
+		s := &f.blocks[i]
+		for k, m := range s.matches {
+			m.Block = i
+			if f.opts.Allows(m) {
+				f.matches = append(f.matches, m)
+				f.marks = append(f.marks, editor.Mark{Block: now[i].ID, Start: s.places[k].start, End: s.places[k].end})
+			}
+		}
+	}
+	if n := len(f.matches); n < len(was) {
+		// A match past the new end would keep the text it captured.
+		clear(was[n:])
+	}
+}
+
 // recompute searches the note again; fresh picks the match at or after
 // the caret as the current one, as a new query or option does. The armed
 // in-selection domain is resolved first, so edits that move blocks keep it.
 func (f *finder) recompute(fresh bool) {
 	d := f.w.Editor.Doc
-	f.blocks = searchBlocks(d)
+	f.read()
 	f.syncDomain()
-	texts := make([]string, len(f.blocks))
-	for i, b := range f.blocks {
-		texts[i] = b.Text()
-	}
-	p, err := search.Compile(f.query.Text(), f.opts)
-	f.invalid = err != nil
-	if err != nil {
-		f.matches = nil
-	} else {
-		f.matches = p.Find(texts)
-	}
+	f.gather()
 	switch {
 	case len(f.matches) == 0:
 		f.current = -1
@@ -357,14 +440,10 @@ func (f *finder) recompute(fresh bool) {
 
 // show draws the matches and says how many there are.
 func (f *finder) show() {
-	d := f.w.Editor.Doc
-	var marks []editor.Mark
-	for k, m := range f.matches {
-		b := f.blocks[m.Block]
-		marks = append(marks, editor.Mark{Block: d.Blocks[m.Block].ID, Start: b.MarkdownPos(m.Start),
-			End: b.MarkdownPos(m.Start + m.Length), Current: k == f.current})
+	for k := range f.marks {
+		f.marks[k].Current = k == f.current
 	}
-	f.w.Editor.SetMarks(marks)
+	f.w.Editor.SetMarks(f.marks)
 	switch {
 	case f.invalid:
 		f.count.Text = "Invalid pattern"
@@ -378,8 +457,8 @@ func (f *finder) show() {
 	}
 	f.count.MarkForLayoutAndRedraw()
 	if f.current >= 0 {
-		m := f.matches[f.current]
-		f.w.Editor.RevealBlockRange(d.Blocks[m.Block].ID, f.blocks[m.Block].MarkdownPos(m.Start))
+		m := f.marks[f.current]
+		f.w.Editor.RevealBlockRange(m.Block, m.Start)
 	}
 }
 
@@ -400,7 +479,7 @@ func (f *finder) replaceOne() {
 		return
 	}
 	m := f.matches[f.current]
-	md, after := search.ReplaceOne(f.blocks[m.Block], m, f.repl.Text(), f.opts)
+	md, after := search.ReplaceOne(f.blocks[m.Block].Block, m, f.repl.Text(), f.opts)
 	b := &d.Blocks[m.Block]
 	d.Edit("replace", func() {
 		b.Text = md
@@ -444,7 +523,11 @@ func (f *finder) replaceAll() {
 		kvitui.Height(ui, kvitui.Px(160), region))
 	dlg.ConfirmText = "Replace All"
 	dlg.OnAccept = func() {
-		edits, _ := search.ReplaceAll(f.blocks, f.matches, f.repl.Text(), f.opts, spansOf)
+		blocks := make([]search.Block, len(f.blocks))
+		for i, b := range f.blocks {
+			blocks[i] = b.Block
+		}
+		edits, _ := search.ReplaceAll(blocks, f.matches, f.repl.Text(), f.opts, spansOf)
 		d.Edit("replace all", func() {
 			for _, e := range edits {
 				d.Blocks[e.Block].Text = e.Markdown

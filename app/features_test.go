@@ -100,6 +100,39 @@ func TestTheOutline(t *testing.T) {
 	}
 }
 
+// The outline keeps the headings from one key to the next, and still follows
+// each change made to them.
+func TestTheOutlineFollowsItsHeadings(t *testing.T) {
+	s := openVault(t, notes{"Plan.md": "# Plan\n\nIntro\n\n## Two *words*\n\n## Two words\n\n### Last\n"})
+	s.do(func() { s.w.showPane("view.outline", true) })
+	for _, step := range []struct {
+		name string
+		do   func(d *editor.Doc)
+		want []string
+	}{
+		{"opening the note", func(*editor.Doc) {}, []string{"Plan", "  Two words", "  Two words", "    Last"}},
+		{"typing in a heading", func(d *editor.Doc) { d.Blocks[2].Text += " **and more**" }, []string{"Plan", "  Two words and more", "  Two words", "    Last"}},
+		{"typing in a paragraph", func(d *editor.Doc) { d.Blocks[1].Text += " text" }, []string{"Plan", "  Two words and more", "  Two words", "    Last"}},
+		{"putting a heading in", func(d *editor.Doc) {
+			d.Blocks = slices.Insert(d.Blocks, 1, editor.NewBlock(editor.Heading2, "`New`"))
+		}, []string{"Plan", "  New", "  Two words and more", "  Two words", "    Last"}},
+		{"moving a heading", func(d *editor.Doc) { d.Blocks[3], d.Blocks[5] = d.Blocks[5], d.Blocks[3] }, []string{"Plan", "  New", "    Last", "  Two words", "  Two words and more"}},
+		{"taking a heading out", func(d *editor.Doc) { d.Blocks = slices.Delete(d.Blocks, 1, 2) }, []string{"Plan", "  Last", "  Two words", "  Two words and more"}},
+		{"changing a level", func(d *editor.Doc) { d.Blocks[2].Kind = editor.Heading1 }, []string{"Plan", "Last", "  Two words", "  Two words and more"}},
+		{"emptying a heading", func(d *editor.Doc) { d.Blocks[2].Text = "" }, []string{"Plan", "", "  Two words", "  Two words and more"}},
+	} {
+		var rows []string
+		s.do(func() {
+			step.do(s.w.Editor.Doc)
+			s.w.edited()
+			rows = s.w.outline.Rows()
+		})
+		if !slices.Equal(rows, step.want) {
+			t.Errorf("after %s the outline is %q, want %q", step.name, rows, step.want)
+		}
+	}
+}
+
 // Focus mode leaves the editor alone, and Escape ends it.
 func TestFocusMode(t *testing.T) {
 	s := openVault(t, demo)

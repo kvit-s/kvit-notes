@@ -484,23 +484,27 @@ func (d *Decorations) panelAt(where geom.Point) *unison.Panel {
 // included.
 func (e *Editor) containerWidth() float32 { return max(0, e.bodyRight()-e.side()) }
 
-// measureDecorations measures the containers after block i at the rows'
-// width, as the rows are measured, and answers the height they take.
-func (e *Editor) measureDecorations(i int) float32 {
+// measureContainers measures each container at the rows' width, as the rows
+// are measured, and answers the height they take after each block that has
+// any: nil when none is drawn.
+func (e *Editor) measureContainers() map[int]float32 {
 	if e.seams == nil || e.seams.deco == nil || len(e.seams.deco.containers) == 0 {
-		return 0
+		return nil
 	}
-	var h float32
-	w := e.containerWidth()
+	var space map[int]float32
+	w, n := e.containerWidth(), len(e.Doc.Blocks)
 	for _, c := range e.seams.deco.containers {
-		if c.block != i {
+		if c.block < 0 || c.block >= n {
 			continue
 		}
 		_, pref, _ := c.panel.Sizes(geom.NewSize(w, 0))
 		c.height = pref.Height
-		h += c.height
+		if space == nil {
+			space = map[int]float32{}
+		}
+		space[c.block] += c.height
 	}
-	return h
+	return space
 }
 
 // decorationSpace is the height the containers after block i took when the

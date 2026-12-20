@@ -27,7 +27,7 @@ import (
 
 // session is a vault window on a headless screen.
 type session struct {
-	t      *testing.T
+	t      testing.TB
 	screen *unison.HeadlessScreen
 	w      *Window
 	root   string
@@ -46,7 +46,7 @@ func openVault(t *testing.T, n notes) *session {
 // writeNotes writes notes into a folder; a path ending in / is a folder.
 // The notes get one time between them: lists put the note changed last
 // first, and a map gives its notes in another order on each run.
-func writeNotes(t *testing.T, root string, n notes) {
+func writeNotes(t testing.TB, root string, n notes) {
 	t.Helper()
 	now := time.Now()
 	for rel, text := range n {
@@ -92,7 +92,7 @@ func refuseWrites(t *testing.T, root string) {
 }
 
 // openVaultAt opens a vault folder in a window on a headless screen.
-func openVaultAt(t *testing.T, root string) *session {
+func openVaultAt(t testing.TB, root string) *session {
 	t.Helper()
 	return openVaultIn(t, root, kvitui.FormWindows)
 }
@@ -101,7 +101,7 @@ func openVaultAt(t *testing.T, root string) *session {
 // one of kvit-ui's forms: the Windows form, which Windows and Linux take,
 // or the macOS form, which here draws the menus of the Mac's menu bar in
 // the window.
-func openVaultIn(t *testing.T, root string, form kvitui.Form) *session {
+func openVaultIn(t testing.TB, root string, form kvitui.Form) *session {
 	t.Helper()
 	v, err := vault.Open(root)
 	if err != nil {
@@ -111,7 +111,7 @@ func openVaultIn(t *testing.T, root string, form kvitui.Form) *session {
 }
 
 // openIn shows a vault that is open in a window, as openVaultIn does.
-func openIn(t *testing.T, v *vault.Vault, form kvitui.Form) *session {
+func openIn(t testing.TB, v *vault.Vault, form kvitui.Form) *session {
 	t.Helper()
 	ui, err := kvitui.New(kvitui.Options{IgnoreDesktop: true})
 	if err != nil {
