@@ -158,6 +158,40 @@ func TestTheVaultLockExcludesOtherOpeners(t *testing.T) {
 	v2.Close()
 }
 
+// A program started while the vault is open can have a copy of the open lock
+// file for a moment, and a flock lasts until every copy is closed. Closing the
+// vault must give the lock up all the same. Here the other program keeps its
+// copy for good.
+func TestClosingUnlocksAVaultWhoseLockFileAnotherProgramHasOpen(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a program started on Windows gets no copy of the open file")
+	}
+	root := t.TempDir()
+	v, err := Open(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	other := exec.Command("sleep", "60")
+	other.ExtraFiles = []*os.File{v.lock}
+	if err := other.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = other.Process.Kill()
+		_ = other.Wait()
+	}()
+	if _, err := Open(root); !errors.Is(err, ErrLocked) {
+		t.Fatalf("a second open should be refused while the vault is open: %v", err)
+	}
+	v.Close()
+	v2, err := Open(root)
+	if err != nil {
+		t.Fatalf("after closing, the vault should open again: %v", err)
+	}
+	v2.Close()
+}
+
 func TestSaveBacksUpAndKeepsABakOnlyWhenTheEditorReshapes(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "Tidy.md", "# Tidy\n\nAlready in the editor's form.\n")

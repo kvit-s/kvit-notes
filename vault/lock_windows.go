@@ -23,3 +23,10 @@ func lockFile(f *os.File) (held bool, err error) {
 	}
 	return false, err
 }
+
+// unlockFile gives the lock on that byte up at once; after a plain close the
+// system chooses when it goes. A failure is ignored: the caller closes the
+// file next.
+func unlockFile(f *os.File) {
+	_ = windows.UnlockFileEx(windows.Handle(f.Fd()), 0, 1, 0, &windows.Overlapped{Offset: lockOffset})
+}

@@ -103,9 +103,12 @@ func Open(root string) (*Vault, error) {
 	return v, nil
 }
 
-// Close lets the vault go, and the lock with it. The lock file stays.
+// Close lets the vault go, and the lock with it. The lock file stays. The
+// file is unlocked before it is closed, because closing it alone leaves the
+// lock for as long as a program started meanwhile has a copy of the open file.
 func (v *Vault) Close() {
 	if v.lock != nil {
+		unlockFile(v.lock)
 		v.lock.Close()
 		v.lock = nil
 	}

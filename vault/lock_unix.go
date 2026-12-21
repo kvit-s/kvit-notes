@@ -19,3 +19,7 @@ func lockFile(f *os.File) (held bool, err error) {
 	}
 	return false, err
 }
+
+// unlockFile gives the lock up at once, whichever processes have a copy of
+// the open file. A failure is ignored: the caller closes the file next.
+func unlockFile(f *os.File) { _ = unix.Flock(int(f.Fd()), unix.LOCK_UN) }
