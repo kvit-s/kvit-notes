@@ -26,7 +26,6 @@ Kvit component library (`~/kvit-ui`).
 | `tools/build-mathlib.sh` | Builds the math library for one platform with zig's C++ compiler, rebuilding it only when its sources change |
 | `tools/fetch-zig.sh` | Downloads zig 0.16.0 for this machine into a folder, checks its SHA-256 and prints the folder to put on the PATH (used by the release workflow) |
 | `tools/roundtrip` | Reads Markdown files through the editor's parser and serializer and reports which come back changed, without writing them |
-| `tools/remove-planning-from-history.sh` | Removes `planning/` from every commit of every branch, should it reach a commit again, and has Kvit Works map the old commits to the new ones. Run by hand in the project folder, never in a track's copy; its first lines say when. It prints the force-push without running it |
 
 The editor started as a port of the Shirei prototype in `~/kvit-shirei`
 (`model.go`, `inline.go`, `doc.go` nearly unchanged; the drawing and input
