@@ -31,7 +31,7 @@ var escapeRows = []struct {
 	{src: `\$0.79`, drawn: "$0.79"},
 	{src: `2 \* 3`, drawn: "2 * 3"},
 	{src: `a \\ b`, drawn: `a \ b`},
-	{src: `C:\Users\sk`, drawn: `C:\Users\sk`},
+	{src: `C:\Users\me`, drawn: `C:\Users\me`},
 	{src: "`\\$x`", drawn: `\$x`},
 	{src: `$\$5$`, math: true},
 }
@@ -72,7 +72,7 @@ func TestAnEscapeHidesItsBackslash(t *testing.T) {
 	for src, want := range map[string][]spanKind{
 		`\*not italic\*`: {sEscape, sEscape},
 		`\[not](a link)`: {sEscape},
-		`C:\Users\sk`:    nil,
+		`C:\Users\me`:    nil,
 		"`\\$x`":         {sCode},
 		`$\$5$`:          {sMath},
 		`\$5 and $x$`:    {sEscape, sMath},
@@ -325,7 +325,7 @@ func TestEscapesInFragmentsPastesAndFind(t *testing.T) {
 	for line, want := range map[string]string{
 		`a \*b\* c`:   `a \*b\* c`,
 		`**x** \$5`:   `x \$5`,
-		`C:\Users\sk`: `C:\Users\sk`,
+		`C:\Users\me`: `C:\Users\me`,
 	} {
 		if got := displayLine(line); got != want {
 			t.Errorf("a plain paste of %q gives %q, want %q", line, got, want)
@@ -349,7 +349,7 @@ func TestEscapesInFragmentsPastesAndFind(t *testing.T) {
 // escapeSample is a short reply with the escapes agents write, for the
 // pictures.
 const escapeSample = "A reply about prices: history \\$15, β = 13, and 2 \\* 3 = 6.\n\n" +
-	"Kept as written: C:\\Users\\sk, the code `\\$x`, a backslash a \\\\ b, and the formula $\\$5$.\n\n" +
+	"Kept as written: C:\\Users\\me, the code `\\$x`, a backslash a \\\\ b, and the formula $\\$5$.\n\n" +
 	"| item | price |\n| --- | --- |\n| tea | \\$0.79 |\n| \\*starred\\* | \\$1,200 |\n"
 
 // TestEscapePictures saves pictures of escapeSample, read-only and with the

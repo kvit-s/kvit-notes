@@ -121,7 +121,7 @@ func TestRejectsShellTranscript(t *testing.T) {
 		"nothing to commit, working tree clean\n" +
 		"$ ls -la\n" +
 		"total 24\n" +
-		"drwxr-xr-x  3 sk sk 4096 build\n"
+		"drwxr-xr-x  3 me me 4096 build\n"
 	wantDiagram(t, body, false)
 }
 

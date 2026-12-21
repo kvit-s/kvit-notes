@@ -290,7 +290,7 @@ func TestInlineHTML(t *testing.T) {
 		{`\*not\*`, "*not*"},
 		{`history \$15, 2 \* 3`, "history $15, 2 * 3"},
 		{`Wait\! Really\, \(no\) \@me \<b\> \& \{x\}`, "Wait! Really, (no) @me &lt;b&gt; &amp; {x}"},
-		{`a \\ b and C:\Users\sk`, `a \ b and C:\Users\sk`},
+		{`a \\ b and C:\Users\me`, `a \ b and C:\Users\me`},
 		{"`\\$x`", `<code>\$x</code>`},
 		{`\—not ASCII`, `\—not ASCII`},
 		{"a \"q\" & b", "a &quot;q&quot; &amp; b"},

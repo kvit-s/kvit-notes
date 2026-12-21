@@ -204,7 +204,7 @@ AppImage runtime (`appimage-runtime/`).
 | zig 0.16.0 | the math library (`tools/build-mathlib.sh`) | https://ziglang.org/download; on the development machine `~/.local/share/zig/0.16.0`, linked from `~/.local/bin/zig`; on GitHub `tools/fetch-zig.sh`, which downloads it and checks its SHA-256 |
 | Python 3 with PyYAML | `sbom.py` | the system (`python3-yaml`) |
 | go-winres v0.3.3 | Windows resources | `go run`, from the Go module proxy |
-| Inno Setup 6 | the Windows installer | installed per user, without administrator rights, in `C:\Users\sk\AppData\Local\Programs\Inno Setup 6` (version 6.7.3); `windows/wsl.sh` also looks on the PATH and in Program Files, and `KVIT_ISCC` names another `ISCC.exe`. To install it elsewhere: https://jrsoftware.org/isdl.php or `winget install JRSoftware.InnoSetup`. On GitHub, 6.7.3 from https://github.com/jrsoftware/issrc/releases, checked by SHA-256 |
+| Inno Setup 6 | the Windows installer | installed per user, without administrator rights, in `C:\Users\me\AppData\Local\Programs\Inno Setup 6` (version 6.7.3); `windows/wsl.sh` also looks on the PATH and in Program Files, and `KVIT_ISCC` names another `ISCC.exe`. To install it elsewhere: https://jrsoftware.org/isdl.php or `winget install JRSoftware.InnoSetup`. On GitHub, 6.7.3 from https://github.com/jrsoftware/issrc/releases, checked by SHA-256 |
 | llvm-readobj-18, llvm-lipo-18, llvm-otool-18 | checking the Windows resources; joining and checking the macOS files | the `llvm-18` package; on a Mac, Xcode's `lipo` and `otool` |
 | appimagetool and the type-2 runtime | the AppImage | downloaded by `build-linux.sh` into `packaging/.tools`, checked by SHA-256 |
 | zip, tar, gzip, appstreamcli (optional) | archives; checking the AppStream file | the system |
