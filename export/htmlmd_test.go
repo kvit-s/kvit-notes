@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/kvit-s/kvit-notes/inline"
 )
 
 // htmlMDCases compare the whole result of a conversion, one row per input,
@@ -110,7 +112,7 @@ func TestInlineCodeFenceFitsItsContent(t *testing.T) {
 		r := []rune(md)
 		var found *fspan
 		for _, s := range parseSpans(r) {
-			if s.typ == "code" {
+			if s.Kind == inline.Code {
 				found = &s
 			}
 		}
@@ -118,7 +120,7 @@ func TestInlineCodeFenceFitsItsContent(t *testing.T) {
 			t.Errorf("%q: no code span in %q", code, md)
 			continue
 		}
-		inner := string(r[found.start+found.openLen : found.end-found.closeLen])
+		inner := string(r[found.CStart:found.CEnd])
 		if len(inner) >= 2 && strings.HasPrefix(inner, " ") && strings.HasSuffix(inner, " ") {
 			inner = inner[1 : len(inner)-1]
 		}
@@ -153,8 +155,8 @@ func TestLinkDestinationWithParentheses(t *testing.T) {
 	md := HTMLToMarkdown(`<p><a href="http://x/a_(b)_c">wiki</a></p>`)
 	var link string
 	for _, s := range parseSpans([]rune(md)) {
-		if s.typ == "link" {
-			link = s.url
+		if s.Kind == inline.Link {
+			link = s.Address([]rune(md))
 		}
 	}
 	if link != "http://x/a_%28b%29_c" {

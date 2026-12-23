@@ -109,8 +109,12 @@ type Block struct {
 	// So a program that loaded a file can tell which blocks the person
 	// changed by their IDs and fields, as Kvit Works does with
 	// ParseMarkdownSpans. The tests in blockid_test.go hold this.
-	ID      int64
-	Kind    Kind
+	ID   int64
+	Kind Kind
+	// Indent is a list item's level, 0 to MaxIndent. For a paragraph it is
+	// one more than the level of the list item the paragraph belongs to, as
+	// an item's second paragraph does, and 0 for a paragraph outside a list
+	// (itemparagraph.go).
 	Indent  int
 	Text    string
 	Checked bool
@@ -128,6 +132,11 @@ type Block struct {
 	// numbers it. Only the first item of a run of numbered siblings uses
 	// it, and 0 is 1.
 	Start int
+	// Quoted is a number shared by the blocks of one quote that is read as
+	// several blocks (SetQuotedBlocks), and 0 for any other block, a quote
+	// that is one Quote block included. The number says nothing else, and is
+	// another each time a text is read.
+	Quoted int64
 }
 
 var lastBlockID atomic.Int64
@@ -284,8 +293,12 @@ type lineRange struct{ first, end int }
 // parseMarkdown is ParseMarkdown, which also gives the lines each block was
 // read from (ParseMarkdownSpans in spans.go).
 func parseMarkdown(src string) ([]Block, []lineRange) {
-	src = strings.ReplaceAll(src, "\r\n", "\n")
-	lines := strings.Split(src, "\n")
+	return parseLines(strings.Split(strings.ReplaceAll(src, "\r\n", "\n"), "\n"), false)
+}
+
+// parseLines reads a text's lines into blocks, or with inQuote the lines of a
+// quote, which has no front matter and whose own quotes are not read further.
+func parseLines(lines []string, inQuote bool) ([]Block, []lineRange) {
 	var out []Block
 	var ranges []lineRange
 	// add takes a block read from lines first up to end.
@@ -295,7 +308,7 @@ func parseMarkdown(src string) ([]Block, []lineRange) {
 	}
 	i := 0
 	// Front matter.
-	if len(lines) > 0 && lines[0] == "---" {
+	if len(lines) > 0 && lines[0] == "---" && !inQuote {
 		for j := 1; j < len(lines); j++ {
 			if lines[j] == "---" {
 				add(NewBlock(Raw, strings.Join(lines[:j+1], "\n")), 0, j+1)
@@ -308,6 +321,8 @@ func parseMarkdown(src string) ([]Block, []lineRange) {
 	// continuation lines: only then does an indented line join the item
 	// above, which is how a wrapped item survives a round trip.
 	afterList := false
+	// items are the list items a paragraph below can still belong to.
+	var items openItems
 	for i < len(lines) {
 		prevList := afterList
 		afterList = false
@@ -383,6 +398,7 @@ func parseMarkdown(src string) ([]Block, []lineRange) {
 			continue
 		}
 		if reDivider.MatchString(line) {
+			items = nil
 			one(NewBlock(Divider, ""))
 			continue
 		}
@@ -390,6 +406,7 @@ func parseMarkdown(src string) ([]Block, []lineRange) {
 			b := NewBlock(Todo, m[3])
 			b.Indent = indentOf(m[1])
 			b.Checked = m[2] != " "
+			items.open(m[1], bulletColumns, b.Indent)
 			one(b)
 			afterList = true
 			continue
@@ -397,6 +414,7 @@ func parseMarkdown(src string) ([]Block, []lineRange) {
 		if m := reBullet.FindStringSubmatch(line); m != nil {
 			b := NewBlock(Bullet, m[2])
 			b.Indent = indentOf(m[1])
+			items.open(m[1], bulletColumns, b.Indent)
 			one(b)
 			afterList = true
 			continue
@@ -404,6 +422,7 @@ func parseMarkdown(src string) ([]Block, []lineRange) {
 		if m := reNumbered.FindStringSubmatch(line); m != nil {
 			b := NewBlock(Numbered, m[3])
 			b.Indent = indentOf(m[1])
+			items.open(m[1], len(m[2])+len(". "), b.Indent)
 			one(b)
 			// Markdown takes a list's first number and counts on from it,
 			// up to nine digits; the numbers on the items after it are not
@@ -429,12 +448,14 @@ func parseMarkdown(src string) ([]Block, []lineRange) {
 		}
 		// Five and six hashes are a fourth-level heading.
 		if m := reHeading.FindStringSubmatch(line); m != nil {
+			items = nil
 			one(NewBlock(Heading1+Kind(min(len(m[1]), 4)-1), m[2]))
 			continue
 		}
 		if reQuote.MatchString(line) {
+			items = nil
 			first := i
-			var body []string
+			var body, whole []string
 			var quoteAttrs string
 			for i < len(lines) {
 				l, a := stripTag(lines[i])
@@ -446,7 +467,16 @@ func parseMarkdown(src string) ([]Block, []lineRange) {
 					quoteAttrs = a
 				}
 				body = append(body, m[1])
+				whole = append(whole, reQuote.FindStringSubmatch(lines[i])[1])
 				i++
+			}
+			if QuotedBlocks() && !inQuote && !reCallout.MatchString(body[0]) {
+				if parts, at := quotedParts(whole); len(parts) > 0 {
+					for k, b := range parts {
+						add(b, first+at[k].first, first+at[k].end)
+					}
+					continue
+				}
 			}
 			b := NewBlock(Quote, strings.Join(body, "\n"))
 			if m := reCallout.FindStringSubmatch(body[0]); m != nil {
@@ -468,7 +498,9 @@ func parseMarkdown(src string) ([]Block, []lineRange) {
 			body = append(body, l)
 			i++
 		}
-		b := NewBlock(Paragraph, strings.Join(body, "\n"))
+		b := NewBlock(Paragraph, "")
+		b.Indent = items.paragraph(body)
+		b.Text = strings.Join(body, "\n")
 		b.Attrs = paraAttrs
 		add(b, first, i)
 	}
@@ -478,8 +510,16 @@ func parseMarkdown(src string) ([]Block, []lineRange) {
 // ListNumber is the number a numbered block shows: the first number of its
 // run (the Start of the run's first item, 1 when it has none), counted on
 // over the numbered siblings directly above it at the same depth. Deeper
-// items in between do not break the run, so a nested list restarts.
+// items in between do not break the run, so a nested list restarts, and nor
+// do the paragraphs of an item.
+//
+// For a paragraph that belongs to a list item it is the item's number, whose
+// width says how far the paragraph is indented in the Markdown: 0 for a bullet
+// or a to-do, and -1 when there is no such item above it.
 func ListNumber(blocks []Block, i int) int {
+	if blocks[i].Kind == Paragraph {
+		return itemNumber(blocks, i)
+	}
 	first := listRunFirst(blocks, i)
 	n := 0
 	for j := first; j < i; j++ {
@@ -496,7 +536,10 @@ func listRunFirst(blocks []Block, i int) int {
 	first := i
 	for j := i - 1; j >= 0; j-- {
 		b := blocks[j]
-		if b.Kind.IsList() && b.Indent > blocks[i].Indent {
+		if b.Quoted != blocks[i].Quoted {
+			break
+		}
+		if (b.Kind.IsList() || b.Kind == Paragraph) && b.Indent > blocks[i].Indent {
 			continue
 		}
 		if b.Kind == Numbered && b.Indent == blocks[i].Indent {
@@ -508,10 +551,14 @@ func listRunFirst(blocks []Block, i int) int {
 	return first
 }
 
-// BlockMarkdown writes one block as Markdown. number is the list number for
-// a numbered block. A block's attribute tag trails its last line, or a code
+// BlockMarkdown writes one block as Markdown. number is what ListNumber gives
+// for the block: the number a numbered item is written with. A block's attribute tag trails its last line, or a code
 // fence's opening line, whose closing fence must stay bare to close it.
 func BlockMarkdown(b Block, number int) string {
+	if b.Quoted != 0 && b.Kind != Quote {
+		b.Quoted = 0
+		return quoteLines(BlockMarkdown(b, number))
+	}
 	md := blockMarkdown(b, number)
 	if b.Attrs == "" {
 		return md
@@ -525,6 +572,9 @@ func BlockMarkdown(b Block, number int) string {
 	}
 	return attachTag(md, b.Attrs)
 }
+
+// itemMarker is what a numbered item starts with.
+func itemMarker(number int) string { return strconv.Itoa(number) + ". " }
 
 func blockMarkdown(b Block, number int) string {
 	pad := strings.Repeat("  ", b.Indent)
@@ -545,7 +595,7 @@ func blockMarkdown(b Block, number int) string {
 	case Bullet:
 		return prefixLines(pad+"- ", pad+"  ")
 	case Numbered:
-		p := pad + strconv.Itoa(number) + ". "
+		p := pad + itemMarker(number)
 		return prefixLines(p, strings.Repeat(" ", len(p)))
 	case Todo:
 		mark := "[ ] "
@@ -554,16 +604,7 @@ func blockMarkdown(b Block, number int) string {
 		}
 		return prefixLines(pad+"- "+mark, pad+"      ")
 	case Quote:
-		// An empty line is written as ">", so no line ends in a space.
-		var out []string
-		for _, l := range strings.Split(b.Text, "\n") {
-			if l == "" {
-				out = append(out, ">")
-			} else {
-				out = append(out, "> "+l)
-			}
-		}
-		return strings.Join(out, "\n")
+		return quoteLines(b.Text)
 	case Callout:
 		return calloutMarkdown(b)
 	case Code:
@@ -572,21 +613,19 @@ func blockMarkdown(b Block, number int) string {
 		return "$$\n" + b.Text + "\n$$"
 	case Divider:
 		return "---"
+	case Paragraph:
+		return prefixLines(itemPad(b, number), itemPad(b, number))
 	}
 	return b.Text
 }
 
 // Serialize writes the whole note. Blocks are separated by a blank line,
-// except consecutive list items, which form one Markdown list.
+// except consecutive list items, which form one Markdown list (Separator).
 func Serialize(blocks []Block) string {
 	var sb strings.Builder
 	for i, b := range blocks {
 		if i > 0 {
-			if b.Kind.IsList() && blocks[i-1].Kind.IsList() {
-				sb.WriteString("\n")
-			} else {
-				sb.WriteString("\n\n")
-			}
+			sb.WriteString(Separator(blocks[i-1], b))
 		}
 		sb.WriteString(BlockMarkdown(b, ListNumber(blocks, i)))
 	}

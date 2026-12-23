@@ -1,5 +1,7 @@
 package links
 
+import "unicode"
+
 // Finding [[wiki links]] in Markdown. The editor's inline parser and the
 // vault-wide scan use this same grammar, so a link the editor draws is a
 // link the backlinks pane counts.
@@ -72,9 +74,9 @@ func indexOf(text []rune, ch rune, from int) int {
 }
 
 // inlineMathEnd is the end of a $math$ span opening at pos, or -1, by the
-// Pandoc rule the editor uses: no space after the opening dollar, none
-// before the closing one, no digit straight after it, and all on one line.
-// The first unescaped dollar decides.
+// Pandoc rule the editor uses: no space after the opening dollar, a closing
+// one that ClosesMath lets close it, and all on one line. The first unescaped
+// dollar decides.
 func inlineMathEnd(text []rune, pos int) int {
 	start := pos + 1
 	if start >= len(text) || isSpace(text[start]) || text[start] == '$' {
@@ -87,14 +89,53 @@ func inlineMathEnd(text []rune, pos int) int {
 		if text[i] != '$' || isEscapedAt(text, i) {
 			continue
 		}
-		spaceBefore := isSpace(text[i-1])
-		digitAfter := i+1 < len(text) && isDigit(text[i+1])
-		if !spaceBefore && !digitAfter && i > start {
+		if i > start && ClosesMath(text, i) {
 			return i + 1
 		}
 		return -1
 	}
 	return -1
+}
+
+// ClosesMath reports whether the dollar at offset i can close inline math:
+// no space comes before it and no digit or letter after it, so "$5 and $6"
+// and "$HOME/bin:$PATH" are text. A letter of an ending such as "$n$th" does
+// not count, nor one of a script written without spaces between words.
+func ClosesMath(text []rune, i int) bool {
+	if i < 1 || isSpace(text[i-1]) {
+		return false
+	}
+	if i+1 >= len(text) {
+		return true
+	}
+	next := text[i+1]
+	if isDigit(next) {
+		return false
+	}
+	return !Joined(next) || ordinalEnding(text[i+1:])
+}
+
+// ordinalEnding reports whether text starts with "st", "nd", "rd" or "th" and
+// no letter or digit after it.
+func ordinalEnding(text []rune) bool {
+	if len(text) < 2 || len(text) > 2 && (unicode.IsLetter(text[2]) || unicode.IsDigit(text[2])) {
+		return false
+	}
+	switch string(text[:2]) {
+	case "st", "nd", "rd", "th":
+		return true
+	}
+	return false
+}
+
+// Joined reports whether r is a letter or a digit that joins the sign beside
+// it into a word. The letters of Chinese, Japanese, Korean, Thai, Lao, Khmer
+// and Burmese do not: those scripts write the next word, or a word's ending,
+// straight after a closing marker.
+func Joined(r rune) bool {
+	return (unicode.IsLetter(r) || unicode.IsDigit(r)) &&
+		!unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul,
+			unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar)
 }
 
 // displayMathEnd is the end of a $$math$$ span opening at pos, or -1. It
@@ -131,9 +172,13 @@ func MatchAt(text []rune, pos int) (Link, bool) {
 		return Link{}, false
 	}
 	close := -1
-	for i := pos + 2; i+1 < len(text); i++ {
-		if text[i] == ']' && text[i+1] == ']' {
-			close = i
+	// The first bracket or line break decides, so a "[[" that nothing closes
+	// does not read the rest of the note.
+	for i := pos + 2; i < len(text); i++ {
+		if r := text[i]; r == ']' || r == '[' || r == '\n' {
+			if r == ']' && i+1 < len(text) && text[i+1] == ']' {
+				close = i
+			}
 			break
 		}
 	}
@@ -146,13 +191,9 @@ func MatchAt(text []rune, pos int) (Link, bool) {
 	}
 	pipe := -1
 	for i, r := range inner {
-		switch r {
-		case '\n', '[', ']':
-			return Link{}, false
-		case '|':
-			if pipe < 0 {
-				pipe = i
-			}
+		if r == '|' {
+			pipe = i
+			break
 		}
 	}
 	targetEnd := len(inner)

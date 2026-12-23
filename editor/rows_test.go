@@ -27,7 +27,7 @@ const rowsNote = "# A note of every kind\n\n" +
 	"```toc\n```\n\n" +
 	"A paragraph with **bold**, `code` and a formula $\\frac{a}{b}$ in it, long enough to wrap onto a second line in the window the test opens, and then onto a third.\n\n" +
 	"- an item\n- another, with *words* in it\n  - and one further in\n\n" +
-	"1. first\n2. second\n\n" +
+	"1. first\n2. second\n\n   more of the second item, in words enough to wrap onto a second line of the window that the test opens for the note\n\n" +
 	"- [ ] to do\n- [x] done\n\n" +
 	"> a quote\n\n---\n\n" +
 	"## Drawn blocks\n\n" +
@@ -247,6 +247,18 @@ func TestRowsAfterEachEditAreWhereAFullMeasurePutsThem(t *testing.T) {
 		{"an empty note", func(r *rowsEditor) { r.e.SetDoc(NewDoc(nil)) }},
 		{"the first note again", func(r *rowsEditor) { r.e.SetDoc(NewDoc(ParseMarkdown(rowsNote))) }},
 	}
+	// The paragraph of a list item is drawn under the item's text, so what is
+	// done to the item can wrap it elsewhere.
+	item := func(r *rowsEditor) int {
+		return slices.IndexFunc(r.e.Doc.Blocks, func(b Block) bool { return b.Kind == Paragraph && b.Indent > 0 }) - 1
+	}
+	steps = append(steps,
+		rowsStep{"an item with a paragraph made a to-do", func(r *rowsEditor) { r.e.Doc.Convert(ids(r, item(r))[0], Todo); r.e.Refresh() }},
+		rowsStep{"the item indented", func(r *rowsEditor) { r.e.Doc.Indent(ids(r, item(r)), 1); r.e.Refresh() }},
+		rowsStep{"the item outdented", func(r *rowsEditor) { r.e.Doc.Indent(ids(r, item(r)), -1); r.e.Refresh() }},
+		rowsStep{"the item deleted", func(r *rowsEditor) { r.e.Doc.DeleteBlocks(ids(r, item(r))); r.e.Refresh() }},
+		rowsStep{"the note as it was", func(r *rowsEditor) { r.e.SetDoc(NewDoc(ParseMarkdown(rowsNote))) }},
+	)
 	for _, k := range []Kind{Heading1, Heading3, Bullet, Numbered, Todo, Quote, Code, Callout, Divider, Paragraph} {
 		steps = append(steps, rowsStep{"turning a block into " + k.String(), func(r *rowsEditor) {
 			r.e.Doc.Convert(r.e.Doc.Blocks[2].ID, k)
@@ -254,6 +266,32 @@ func TestRowsAfterEachEditAreWhereAFullMeasurePutsThem(t *testing.T) {
 		}})
 	}
 	runRowsSteps(t, r, steps)
+}
+
+// A quote read as blocks leaves each of them less room than a block outside it.
+func TestRowsOfAQuoteOfBlocksAreWhereAFullMeasurePutsThem(t *testing.T) {
+	withQuotedBlocks(t)
+	r := openRows(t)
+	const words = " with words enough in it to wrap onto a second line of the window that the test opens for the note, and then some more"
+	set := func(md string) func(r *rowsEditor) {
+		return func(r *rowsEditor) { r.e.SetDoc(NewDoc(ParseMarkdown(md))) }
+	}
+	runRowsSteps(t, r, []rowsStep{
+		{"a quote of blocks", set("> said" + words + "\n>\n> - a" + words + "\n>\n>   more" + words + "\n>\n> | x | y |\n> | --- | --- |\n> | 1 | 2 |\n>\n> ```go\n> x\n> ```\n>\n> $$\n> x^2\n> $$\n>\n> ![a picture](a.png)\n\nafter" + words + "\n")},
+		{"typing in its list", func(r *rowsEditor) { r.e.FocusBlock(1, 1); r.typed("typed") }},
+		{"Enter in its list", func(r *rowsEditor) { r.key(unison.KeyReturn, mod.None) }},
+		{"its text leaving it", func(r *rowsEditor) { r.e.FocusBlock(0, 0); r.key(unison.KeyBackspace, mod.None) }},
+		{"undo", func(r *rowsEditor) { r.key(unison.KeyZ, mod.Control) }},
+		{"the caret going into its table", func(r *rowsEditor) { r.e.FocusBlock(r.first(Table, ""), 0) }},
+		{"the caret going into its equation", func(r *rowsEditor) { r.e.FocusBlock(r.first(Math, ""), 0) }},
+		{"its item made a heading", func(r *rowsEditor) { r.e.Doc.Convert(r.e.Doc.Blocks[1].ID, Heading2); r.e.Refresh() }},
+		{"the same blocks outside a quote", func(r *rowsEditor) {
+			for i := range r.e.Doc.Blocks {
+				r.e.Doc.Blocks[i].Quoted = 0
+			}
+			r.e.Refresh()
+		}},
+	})
 }
 
 // What changes a row's height without an edit to its block.

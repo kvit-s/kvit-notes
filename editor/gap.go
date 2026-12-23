@@ -232,46 +232,19 @@ func (e *Editor) gapPaste(plain bool) {
 	}
 	at := g
 	e.dismissGap()
+	together := e.seams.keepsPastedLines()
 	var n int
-	if plain {
-		n = e.Doc.InsertPlainTextAt(at, text)
-	} else if PasteOpensAFence(text) {
+	switch md, rich := e.richPaste(text, plain); {
+	case rich:
+		n = e.Doc.InsertMarkdownAt(at, md)
+	case plain:
+		n = e.Doc.insertBlocksAt(at, flatBlocks(displayLines(text), together))
+	case PasteOpensAFence(text) || strings.Contains(text, "\n\n") || !strings.Contains(text, "\n"):
 		n = e.Doc.InsertMarkdownAt(at, text)
-	} else if e.PasteRich != nil {
-		if md, ok := e.PasteRich(); ok {
-			n = e.Doc.InsertMarkdownAt(at, md)
-		} else if strings.Contains(text, "\n\n") {
-			n = e.Doc.InsertMarkdownAt(at, text)
-		} else if strings.Contains(text, "\n") {
-			// Flat text makes a paragraph per line, as in the caret paste.
-			lines := strings.Split(text, "\n")
-			blocks := make([]Block, 0, len(lines))
-			for _, line := range lines {
-				blocks = append(blocks, NewBlock(Paragraph, line))
-			}
-			e.Doc.Edit("insert", func() {
-				e.Doc.Blocks = slices.Insert(e.Doc.Blocks, at, blocks...)
-				e.Doc.SetCaret(blocks[len(blocks)-1].ID, len(runes(blocks[len(blocks)-1].Text)))
-			})
-			n = len(blocks)
-		} else {
-			n = e.Doc.InsertMarkdownAt(at, text)
-		}
-	} else if strings.Contains(text, "\n\n") {
-		n = e.Doc.InsertMarkdownAt(at, text)
-	} else if strings.Contains(text, "\n") {
-		lines := strings.Split(text, "\n")
-		blocks := make([]Block, 0, len(lines))
-		for _, line := range lines {
-			blocks = append(blocks, NewBlock(Paragraph, line))
-		}
-		e.Doc.Edit("insert", func() {
-			e.Doc.Blocks = slices.Insert(e.Doc.Blocks, at, blocks...)
-			e.Doc.SetCaret(blocks[len(blocks)-1].ID, len(runes(blocks[len(blocks)-1].Text)))
-		})
-		n = len(blocks)
-	} else {
-		n = e.Doc.InsertMarkdownAt(at, text)
+	default:
+		// Flat text makes a paragraph per line, or one for them all, as in
+		// the caret paste.
+		n = e.Doc.insertBlocksAt(at, flatBlocks(text, together))
 	}
 	if n > 0 {
 		// Land in the last new block, as pasting into an empty paragraph does.
@@ -281,6 +254,16 @@ func (e *Editor) gapPaste(plain bool) {
 	e.measure()
 	e.afterStructural()
 	e.MarkForRedraw()
+}
+
+// richPaste is the clipboard's HTML as Markdown when the application reads it,
+// except for a plain paste and for text that opens a fence, whose plain text is
+// what a paste uses.
+func (e *Editor) richPaste(text string, plain bool) (string, bool) {
+	if plain || e.PasteRich == nil || text != "" && PasteOpensAFence(text) {
+		return "", false
+	}
+	return e.PasteRich()
 }
 
 // gapKey handles a key while a seam is armed. It reports whether the key was

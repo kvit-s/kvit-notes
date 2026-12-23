@@ -124,6 +124,9 @@ func (e *Editor) blockStyle(b *Block) text.Style {
 		// their own colours.
 		st.Color = colour(ink.Of(e.ui))
 	}
+	if b.Quoted != 0 && (b.Kind == Paragraph || b.Kind.IsList()) {
+		st.Color = colour(t.TextSecondary)
+	}
 	switch b.Kind {
 	case Heading1:
 		st.Weight = text.Bold

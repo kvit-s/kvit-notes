@@ -88,6 +88,21 @@ type Embedding struct {
 	// a partly selected block as a fragment whose inline markers are
 	// balanced, and inside one block as the characters drawn, in plain text.
 	CopyFragments bool
+	// KeepPastedLines keeps several lines pasted or dropped without an empty
+	// line between them as one paragraph with line breaks, as they are when
+	// the text also has an empty line in it, in place of a paragraph for each
+	// line. They go into the block with the caret as they are; in a heading,
+	// which holds no line break, the first line joins it and the others are
+	// one paragraph below it. Ctrl+Shift+V still takes the formatting out.
+	KeepPastedLines bool
+	// ReplaceSelectedBlocks makes blocks selected as whole blocks, by Ctrl+A
+	// pressed twice for one, answer as selected text in a field does: a typed
+	// character, Ctrl+V and Ctrl+Shift+V replace them, as one step Ctrl+Z
+	// takes back, and with ReturnPressed set, Enter and Ctrl+Enter go to it
+	// with the index of the first of them. Without it, typing goes on at the
+	// end of a single selected block and nowhere with several, and a paste
+	// goes in after the blocks and is selected.
+	ReplaceSelectedBlocks bool
 	// FitTables sizes the columns of a table the reader has not dragged as a
 	// browser's automatic table layout does (tablefit.go). When every column
 	// fits on one line, each is as wide as its widest cell and the table is
@@ -163,6 +178,10 @@ func (s *seams) hidesImageLine() bool { return s.framed() && s.emb.HideImageLine
 
 func (s *seams) copyFragments() bool { return s.framed() && s.emb.CopyFragments }
 
+func (s *seams) keepsPastedLines() bool { return s.framed() && s.emb.KeepPastedLines }
+
+func (s *seams) replacesBlocks() bool { return s.framed() && s.emb.ReplaceSelectedBlocks }
+
 func (s *seams) fitTables() bool { return s.framed() && s.emb.FitTables }
 
 func (s *seams) scrollTables() bool { return s.framed() && s.emb.ScrollTables }
@@ -232,7 +251,7 @@ func (e *Editor) rowPad() (top, bottom float32) {
 // it when its rows are tight and both are items of a list.
 func (e *Editor) embeddedListGap(i int) (float32, bool) {
 	bs := e.Doc.Blocks
-	if !e.seams.tightRows() || i < 0 || i+1 >= len(bs) || !bs[i].Kind.IsList() || !bs[i+1].Kind.IsList() {
+	if !e.seams.tightRows() || i < 0 || i+1 >= len(bs) || !bs[i].Kind.IsList() || !bs[i+1].Kind.IsList() || bs[i].Quoted != bs[i+1].Quoted {
 		return 0, false
 	}
 	return e.px(float32(e.seams.emb.ListSpacing)), true
@@ -357,6 +376,11 @@ func (e *Editor) embeddedRune() (used, stop bool) {
 // handling of them, and reports whether it used the key.
 func (e *Editor) embeddedKey(key unison.KeyCode, ctrl, shift, alt bool) bool {
 	d := e.Doc
+	if ids := e.SelectedBlocks(); len(ids) > 0 && e.seams.replacesBlocks() && !alt && !shift &&
+		key == unison.KeyReturn && e.seams.emb.ReturnPressed != nil {
+		e.seams.emb.ReturnPressed(d.Index(ids[0]))
+		return true
+	}
 	b := d.CaretBlock()
 	if !e.seams.framed() || alt || !d.Focused || b == nil || len(e.blockSel) > 0 {
 		return false

@@ -292,7 +292,7 @@ func (e *Editor) gridOrigin(i int) geom.Point {
 // gridHome is where a table block's grid starts unscrolled: the code panel's
 // text origin. A scrolling grid's view starts here.
 func (e *Editor) gridHome(i int) geom.Point {
-	return geom.NewPoint(e.bodyLeft()+e.px(codeInset), e.tops[i]+e.px(codeRowTop))
+	return geom.NewPoint(e.rowLeft(i)+e.px(codeInset), e.tops[i]+e.px(codeRowTop))
 }
 
 // cellRect is cell (row, col) of block i's grid: row -1 is the header, 0..

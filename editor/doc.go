@@ -60,10 +60,18 @@ func NewDoc(blocks []Block) *Doc {
 // Index is where block id is in Blocks, or -1. One key asks many times for the
 // block with the caret, and each row in a selection for the blocks at its two
 // ends, so the two places last found are looked at first, rather than reading
-// a long note from its start each time.
+// a long note from its start each time, and then the few blocks after the last,
+// which a run over the note asks for next.
 func (d *Doc) Index(id int64) int {
 	for k := range d.found {
 		if i := int(atomic.LoadInt32(&d.found[k])); i < len(d.Blocks) && d.Blocks[i].ID == id {
+			return i
+		}
+	}
+	last := int(atomic.LoadInt32(&d.found[0]))
+	for i := last + 1; i <= last+16 && i < len(d.Blocks); i++ {
+		if d.Blocks[i].ID == id {
+			atomic.StoreInt32(&d.found[0], int32(i))
 			return i
 		}
 	}
@@ -140,23 +148,31 @@ func (d *Doc) SelectedMarkdown() string {
 		r := runes(d.Blocks[ia].Text)
 		return string(r[a.Off:b.Off])
 	}
-	var parts []string
+	var sb strings.Builder
+	// The first block is written without its marker when only part of it is
+	// selected, which leaves no item for the paragraphs under it.
+	number := func(i int) int {
+		return numberAmong(d.Blocks, i, func(j int) bool { return j > ia || j == ia && a.Off == 0 })
+	}
 	for i := ia; i <= ib; i++ {
+		if i > ia {
+			sb.WriteString(copySeparator(d.Blocks, i, i-1 > ia || a.Off == 0))
+		}
 		blk := d.Blocks[i]
 		from, to, _ := d.SelectionIn(i)
 		r := runes(blk.Text)
 		if from == 0 && to == len(r) {
-			parts = append(parts, BlockMarkdown(blk, ListNumber(d.Blocks, i)))
+			sb.WriteString(BlockMarkdown(blk, number(i)))
 		} else {
 			blk.Text = string(r[from:to])
 			if i == ia {
-				parts = append(parts, blk.Text)
+				sb.WriteString(blk.Text)
 			} else {
-				parts = append(parts, BlockMarkdown(blk, ListNumber(d.Blocks, i)))
+				sb.WriteString(BlockMarkdown(blk, number(i)))
 			}
 		}
 	}
-	return strings.Join(parts, "\n\n")
+	return sb.String()
 }
 
 // deleteSelection removes the selected text. Across blocks, the first block
@@ -181,7 +197,7 @@ func (d *Doc) DeleteSelection() {
 
 // InsertText types text at the caret, replacing any selection. Pasted text
 // with blank lines becomes blocks.
-func (d *Doc) InsertText(text string) { d.insert(text, false, false) }
+func (d *Doc) InsertText(text string) { d.insert(text, insertion{}) }
 
 // Paste inserts pasted text at the caret, replacing any selection, as
 // InsertText does, with the rules for text arriving from outside the note:
@@ -196,7 +212,9 @@ func (d *Doc) InsertText(text string) { d.insert(text, false, false) }
 //     and a diagram is straightened, in the same undo step as the paste.
 //     Typing into the block never does this, since retagging a block while
 //     someone types in it would change it under them.
-func (d *Doc) Paste(text string, plain bool) { d.insert(text, !plain, true) }
+func (d *Doc) Paste(text string, plain bool) {
+	d.insert(text, insertion{fences: !plain, ingest: true})
+}
 
 // reOpensFence is a line of pasted text starting a code fence.
 var reOpensFence = regexp.MustCompile("(^|\n)[ \t]*(```|~~~)")
@@ -225,19 +243,29 @@ func displayLine(s string) string {
 	return string(project(r, parseInline(r), func(sp span) bool { return sp.Kind == sEscape }).Disp)
 }
 
-// insert is InsertText and Paste. fences reads several lines opening a fence
-// as blocks; ingest, which only a paste asks for, runs the fence step over a
-// code block pasted into and makes flat multi-line text a paragraph per line
-// (a plain paste strips each line first). Typed text with a line break stays
-// in its block.
-func (d *Doc) insert(text string, fences, ingest bool) {
+// insertion is how text goes in at the caret. Its zero value is typing, where
+// text with a line break stays in its block.
+type insertion struct {
+	// fences reads several lines opening a fence as blocks.
+	fences bool
+	// ingest, which only a paste asks for, runs the fence step over a code
+	// block pasted into and makes flat multi-line text a paragraph per line
+	// (a plain paste strips each line first).
+	ingest bool
+	// together, for a paste, keeps flat lines in one paragraph
+	// (Embedding.KeepPastedLines).
+	together bool
+}
+
+// insert is InsertText and Paste.
+func (d *Doc) insert(text string, how insertion) {
 	kind := "typing"
-	if d.HasSelection() || strings.Contains(text, "\n") || ingest && d.ingestChanges(text) {
+	if d.HasSelection() || strings.Contains(text, "\n") || how.ingest && d.ingestChanges(text) {
 		kind = "insert"
 	}
-	// plain is whether this insert strips formatting: only Paste asks with
+	// plain is whether this insert strips formatting: only a paste asks with
 	// fences false, which is Ctrl+Shift+V.
-	plain := ingest && !fences
+	plain := how.ingest && !how.fences
 	d.Edit(kind, func() {
 		if d.HasSelection() {
 			d.deleteSelection()
@@ -247,26 +275,26 @@ func (d *Doc) insert(text string, fences, ingest bool) {
 			return
 		}
 		multi := strings.Contains(text, "\n")
-		if b.Kind.HasInline() && (strings.Contains(text, "\n\n") || fences && multi && reOpensFence.MatchString(text)) {
+		if b.Kind.HasInline() && (strings.Contains(text, "\n\n") || how.fences && multi && reOpensFence.MatchString(text)) {
 			d.pasteBlocks(text)
 			return
 		}
-		if b.Kind.HasInline() && multi && ingest {
+		if b.Kind.HasInline() && multi && how.ingest {
 			if plain {
-				lines := strings.Split(text, "\n")
-				for i := range lines {
-					lines[i] = displayLine(lines[i])
-				}
-				text = strings.Join(lines, "\n")
+				text = displayLines(text)
 			}
-			d.pasteLines(text)
+			if how.together {
+				d.pasteTogether(text)
+			} else {
+				d.pasteLines(text)
+			}
 			return
 		}
 		r := runes(b.Text)
 		off := min(d.Caret.Off, len(r))
 		b.Text = string(r[:off]) + text + string(r[off:])
 		off += len(runes(text))
-		if ingest && b.Kind == Code {
+		if how.ingest && b.Kind == Code {
 			// The straightening moves nothing to the right of what it
 			// fixes, so the caret stays after the pasted text; trailing
 			// spaces it trims from a line above can shorten the text, which
@@ -301,6 +329,8 @@ func (d *Doc) pasteBlocks(text string) {
 	b := &d.Blocks[i]
 	r := runes(b.Text)
 	head, tail := string(r[:d.Caret.Off]), string(r[d.Caret.Off:])
+	quote, count := b.Quoted, len(d.Blocks)
+	defer func() { d.joinQuote(quote, i, i+1+len(d.Blocks)-count) }()
 	pasted := ParseMarkdown(text)
 	if len(pasted) == 0 {
 		return
@@ -345,6 +375,7 @@ func (d *Doc) pasteLines(text string) {
 	r := runes(b.Text)
 	head, tail := string(r[:d.Caret.Off]), string(r[d.Caret.Off:])
 	lines := strings.Split(text, "\n")
+	defer d.joinQuote(b.Quoted, i, i+len(lines))
 	b.Text = head + lines[0]
 	at := i + 1
 	for _, line := range lines[1 : len(lines)-1] {
@@ -355,6 +386,61 @@ func (d *Doc) pasteLines(text string) {
 	d.Blocks = slices.Insert(d.Blocks, at, NewBlock(Paragraph, lastLine+tail))
 	nb := &d.Blocks[at]
 	d.SetCaret(nb.ID, len(runes(lastLine)))
+}
+
+// pasteTogether puts flat multi-line text at the caret as it is, line breaks
+// and all, in the caret's block. A list item takes no empty line, which would
+// read back as a second block. A heading holds no line break, so there the
+// first line joins it and the others are one paragraph below it.
+func (d *Doc) pasteTogether(text string) {
+	i := d.Index(d.Caret.Block)
+	b := &d.Blocks[i]
+	r := runes(b.Text)
+	head, tail := string(r[:d.Caret.Off]), string(r[d.Caret.Off:])
+	if !softBreaks(b.Kind) {
+		first, rest, _ := strings.Cut(text, "\n")
+		b.Text = head + first
+		below := NewBlock(Paragraph, rest+tail)
+		below.Quoted = b.Quoted
+		d.Blocks = slices.Insert(d.Blocks, i+1, below)
+		d.SetCaret(below.ID, len(runes(rest)))
+		return
+	}
+	if b.Kind.IsList() {
+		text = strings.Join(slices.DeleteFunc(strings.Split(text, "\n"),
+			func(line string) bool { return strings.TrimSpace(line) == "" }), "\n")
+	}
+	b.Text = head + text + tail
+	d.SetCaret(b.ID, len(runes(head+text)))
+}
+
+// flatBlocks are the paragraphs flat multi-line text makes where no block
+// takes it in: one for each line, or with together one for each run of lines
+// without an empty line between them.
+func flatBlocks(text string, together bool) []Block {
+	sep := "\n"
+	if together {
+		sep = "\n\n"
+	}
+	var out []Block
+	for _, part := range strings.Split(text, sep) {
+		if together {
+			if part = strings.Trim(part, "\n"); part == "" {
+				continue
+			}
+		}
+		out = append(out, NewBlock(Paragraph, part))
+	}
+	return out
+}
+
+// displayLines is the display text of pasted plain text, line by line.
+func displayLines(text string) string {
+	lines := strings.Split(text, "\n")
+	for i := range lines {
+		lines[i] = displayLine(lines[i])
+	}
+	return strings.Join(lines, "\n")
 }
 
 // PasteLink replaces a single-block text selection with a link whose label
@@ -395,16 +481,7 @@ func (d *Doc) PasteLink(url string) bool {
 // InsertMarkdownAt inserts parsed Markdown blocks at index, as one undo
 // step, returning how many were inserted.
 func (d *Doc) InsertMarkdownAt(index int, markdown string) int {
-	pasted := ParseMarkdown(markdown)
-	if len(pasted) == 0 {
-		return 0
-	}
-	index = max(0, min(index, len(d.Blocks)))
-	d.Edit("insert", func() {
-		d.Blocks = slices.Insert(d.Blocks, index, pasted...)
-		d.SetCaret(pasted[len(pasted)-1].ID, len(runes(pasted[len(pasted)-1].Text)))
-	})
-	return len(pasted)
+	return d.insertBlocksAt(index, ParseMarkdown(markdown))
 }
 
 // InsertPlainTextAt inserts each line of text as a paragraph at index, as
@@ -412,15 +489,19 @@ func (d *Doc) InsertMarkdownAt(index int, markdown string) int {
 // its display text, as a plain-text paste strips it.
 func (d *Doc) InsertPlainTextAt(index int, text string) int {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
-	lines := strings.Split(text, "\n")
-	if len(lines) == 1 && lines[0] == "" {
+	if text == "" {
+		return 0
+	}
+	return d.insertBlocksAt(index, flatBlocks(displayLines(text), false))
+}
+
+// insertBlocksAt inserts blocks at index, as one undo step, with the caret at
+// the end of the last, returning how many were inserted.
+func (d *Doc) insertBlocksAt(index int, blocks []Block) int {
+	if len(blocks) == 0 {
 		return 0
 	}
 	index = max(0, min(index, len(d.Blocks)))
-	blocks := make([]Block, 0, len(lines))
-	for _, line := range lines {
-		blocks = append(blocks, NewBlock(Paragraph, displayLine(line)))
-	}
 	d.Edit("insert", func() {
 		d.Blocks = slices.Insert(d.Blocks, index, blocks...)
 		d.SetCaret(blocks[len(blocks)-1].ID, len(runes(blocks[len(blocks)-1].Text)))
@@ -463,7 +544,8 @@ func (d *Doc) AsCode(id int64) {
 }
 
 // Backspace at a caret with no selection. At the start of a block, in this
-// order: a list item, to-do or quote outdents, then becomes a paragraph; an
+// order: a list item, to-do or quote outdents, then becomes a paragraph; a
+// paragraph of a list item outdents until it is outside the list; an
 // empty block is deleted; a non-empty one merges into the block above.
 func (d *Doc) Backspace() {
 	if d.HasSelection() {
@@ -483,11 +565,14 @@ func (d *Doc) Backspace() {
 		})
 		return
 	}
-	if b.Kind.IsList() || b.Kind == Quote {
+	if b.Kind.IsList() || b.Kind == Quote || b.Kind == Paragraph && b.Indent > 0 {
 		d.Edit("outdent", func() {
-			if b.Indent > 0 {
+			switch {
+			case b.Indent > 0:
 				b.Indent--
-			} else {
+			case b.Kind == Quote:
+				b.Kind, b.Quoted = Paragraph, 0
+			default:
 				b.Kind = Paragraph
 			}
 		})
@@ -599,8 +684,9 @@ func continuation(k Kind) Kind {
 	return Paragraph
 }
 
-// Enter splits the block at the caret. On an empty list item or quote it
-// turns the block into a paragraph instead (leaving the list). In a code
+// Enter splits the block at the caret, and a paragraph of a list item into two
+// of them. On an empty list item or quote it turns the block into a paragraph
+// instead (leaving the list), as it does on an item's empty paragraph. In a code
 // block it starts a new line with the current line's indentation.
 func (d *Doc) Enter() {
 	i := d.Index(d.Caret.Block)
@@ -629,8 +715,11 @@ func (d *Doc) Enter() {
 		d.InsertText("\n" + string(r[lineStart:lineStart+ws]))
 		return
 	}
-	if (b.Kind.IsList() || b.Kind == Quote) && b.Text == "" && !d.HasSelection() {
+	if (b.Kind.IsList() || b.Kind == Quote || b.Kind == Paragraph && b.Indent > 0) && b.Text == "" && !d.HasSelection() {
 		d.Edit("convert", func() {
+			if b.Kind == Quote {
+				b.Quoted = 0
+			}
 			b.Kind = Paragraph
 			b.Indent = 0
 		})
@@ -645,8 +734,8 @@ func (d *Doc) Enter() {
 		r := runes(b.Text)
 		off := d.Caret.Off
 		nb := NewBlock(continuation(b.Kind), string(r[off:]))
-		nb.Indent = b.Indent
-		if !nb.Kind.IsList() && nb.Kind != Quote {
+		nb.Indent, nb.Quoted = b.Indent, b.Quoted
+		if !nb.Kind.IsList() && nb.Kind != Quote && b.Kind != Paragraph {
 			nb.Indent = 0
 		}
 		if off == 0 && len(r) > 0 {
@@ -670,6 +759,7 @@ func (d *Doc) LeaveBlock() {
 	i := d.Index(d.Caret.Block)
 	d.Edit("insert block", func() {
 		nb := NewBlock(Paragraph, "")
+		nb.Quoted = d.Blocks[i].Quoted
 		d.Blocks = slices.Insert(d.Blocks, i+1, nb)
 		d.SetCaret(nb.ID, 0)
 	})
@@ -693,10 +783,15 @@ func (d *Doc) Convert(id int64, k Kind) {
 		if b.Kind == Code || b.Kind == Callout {
 			b.Lang = ""
 		}
+		if b.Kind == Quote {
+			// The text of a quote turned into another kind leaves the quote.
+			b.Quoted = 0
+		}
 		b.Kind = k
 		if k == Callout {
 			b.Lang = "info"
 		}
+		b.Indent = min(b.Indent, MaxIndent)
 		if !k.IsList() && k != Quote {
 			b.Indent = 0
 		}
@@ -739,7 +834,11 @@ func (d *Doc) Indent(ids []int64, delta int) {
 	d.Edit("indent", func() {
 		for _, id := range ids {
 			if b := d.Block(id); b != nil && b.Kind != Code {
-				b.Indent = max(0, min(MaxIndent, b.Indent+delta))
+				deepest := MaxIndent
+				if b.Kind == Paragraph {
+					deepest++ // in the deepest item
+				}
+				b.Indent = max(0, min(deepest, b.Indent+delta))
 			}
 		}
 	})

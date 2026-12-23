@@ -167,10 +167,7 @@ func (e *Editor) handleKey(key unison.KeyCode, ctrl, shift, alt bool) bool {
 			return e.blockSelectionKey(key, ctrl, shift, alt)
 		}
 		if shift {
-			if unison.ClipboardHasText() {
-				d.Paste(strings.ReplaceAll(unison.ClipboardGetText(), "\r\n", "\n"), true)
-				e.afterStructural()
-			}
+			e.pastePlain()
 			return true
 		}
 		e.pasteClipboard()
@@ -689,6 +686,14 @@ func (e *Editor) blockSelectionKey(key unison.KeyCode, ctrl, shift, alt bool) bo
 			d.DeleteBlocks(ids)
 			e.clearBlockSel()
 		}
+	case ctrl && key == unison.KeyV && !d.ReadOnly && e.seams.replacesBlocks():
+		put := e.clipboardPaste()
+		if shift {
+			put = e.clipboardPlainPaste()
+		}
+		if put != nil {
+			e.replaceBlocks(ids, put)
+		}
 	case ctrl && key == unison.KeyV && !d.ReadOnly:
 		// Paste after the selection, selecting the new blocks.
 		if e.PasteImage != nil {
@@ -784,15 +789,40 @@ func (e *Editor) blockSelectionKey(key unison.KeyCode, ctrl, shift, alt bool) bo
 	return true
 }
 
+// replaceBlocks takes blocks away and runs put with the caret in an empty
+// paragraph in their place, all of it one undo step, which what is typed next
+// joins as it joins other typing.
+func (e *Editor) replaceBlocks(ids []int64, put func()) {
+	d := e.Doc
+	if len(ids) == 0 || d.ReadOnly {
+		return
+	}
+	// The step is this one alone, not part of what was typed just before.
+	d.Seal()
+	d.asOne("typing", func() {
+		at := d.Index(ids[0])
+		nb := NewBlock(Paragraph, "")
+		d.Blocks = slices.Insert(slices.DeleteFunc(slices.Clone(d.Blocks),
+			func(b Block) bool { return slices.Contains(ids, b.ID) }), at, nb)
+		e.clearBlockSel()
+		d.SetCaret(nb.ID, 0)
+		put()
+	})
+}
+
 // blocksMarkdown is blocks written as Markdown, a blank line between them.
 func (e *Editor) blocksMarkdown(ids []int64) string {
 	d := e.Doc
-	var parts []string
-	for _, id := range ids {
+	var sb strings.Builder
+	for k, id := range ids {
 		i := d.Index(id)
-		parts = append(parts, BlockMarkdown(d.Blocks[i], ListNumber(d.Blocks, i)))
+		if k > 0 {
+			sb.WriteString(copySeparator(d.Blocks, i, ids[k-1] == d.Blocks[max(0, i-1)].ID))
+		}
+		number := numberAmong(d.Blocks, i, func(j int) bool { return slices.Contains(ids, d.Blocks[j].ID) })
+		sb.WriteString(BlockMarkdown(d.Blocks[i], number))
 	}
-	return strings.Join(parts, "\n\n")
+	return sb.String()
 }
 
 func (e *Editor) selectRange(from, to int64) {
@@ -847,6 +877,10 @@ func (e *Editor) typeText(s string) bool {
 	d := e.Doc
 	if len(e.blockSel) > 0 {
 		ids := e.SelectedBlocks()
+		if e.seams.replacesBlocks() && !d.ReadOnly {
+			e.replaceBlocks(ids, func() { e.typeText(s) })
+			return true
+		}
 		if len(ids) != 1 || !d.Block(ids[0]).Kind.IsText() {
 			return false
 		}
@@ -905,24 +939,53 @@ func (e *Editor) copyText(text string, markdown bool) {
 // payload whose plain text opens a fence uses that text even when HTML is
 // present, so a copied fence does not arrive wrapped in a second code block.
 func (e *Editor) pasteClipboard() {
+	if put := e.clipboardPaste(); put != nil {
+		put()
+	}
+}
+
+// clipboardPaste reads the clipboard as pasteClipboard says and answers what
+// puts it in at the caret, or nil when it holds nothing the editor takes.
+func (e *Editor) clipboardPaste() func() {
 	if e.PasteImage != nil {
 		if path, ok := e.PasteImage(); ok {
-			e.pasteImage(path)
-			return
+			return func() { e.pasteImage(path) }
 		}
 	}
-	if unison.ClipboardHasText() && PasteOpensAFence(unison.ClipboardGetText()) {
-		e.paste(unison.ClipboardGetText())
-		return
-	}
-	if e.PasteRich != nil {
-		if md, ok := e.PasteRich(); ok {
-			e.paste(md)
-			return
-		}
-	}
+	paste := func(s string) func() { return func() { e.paste(s) } }
+	text := ""
 	if unison.ClipboardHasText() {
-		e.paste(unison.ClipboardGetText())
+		text = unison.ClipboardGetText()
+	}
+	if md, ok := e.richPaste(text, false); ok {
+		return paste(md)
+	}
+	if text != "" {
+		return paste(text)
+	}
+	return nil
+}
+
+// pastePlain is Ctrl+Shift+V at the caret: the clipboard's text with its
+// inline formatting taken out.
+func (e *Editor) pastePlain() {
+	if put := e.clipboardPlainPaste(); put != nil {
+		put()
+	}
+}
+
+// clipboardPlainPaste is clipboardPaste for pastePlain.
+func (e *Editor) clipboardPlainPaste() func() {
+	if !unison.ClipboardHasText() {
+		return nil
+	}
+	text := strings.ReplaceAll(unison.ClipboardGetText(), "\r\n", "\n")
+	if text == "" {
+		return nil
+	}
+	return func() {
+		e.Doc.insert(text, insertion{ingest: true, together: e.seams.keepsPastedLines()})
+		e.afterStructural()
 	}
 }
 
@@ -962,6 +1025,6 @@ func (e *Editor) paste(s string) {
 		e.afterStructural()
 		return
 	}
-	d.Paste(s, false)
+	d.insert(s, insertion{fences: true, ingest: true, together: e.seams.keepsPastedLines()})
 	e.afterStructural()
 }

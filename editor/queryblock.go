@@ -52,7 +52,7 @@ type queryLayout struct {
 func (e *Editor) layQuery(i int) *queryLayout {
 	b := &e.Doc.Blocks[i]
 	ql := &queryLayout{answer: e.RunQuery(b.Text)}
-	width := e.bodyRight() - e.bodyLeft() - 2*e.px(tocInset)
+	width := e.bodyRight() - e.rowLeft(i) - 2*e.px(tocInset)
 	pad := e.px(queryPad)
 	y := pad + e.px(queryLabelH)
 	switch {
@@ -113,7 +113,7 @@ func (e *Editor) RefreshQueries() {
 
 // queryCard is the card of a query block in row i.
 func (e *Editor) queryCard(i int) geom.Rect {
-	body := e.bodyRect(i)
+	body := e.contentRect(i)
 	return geom.NewRect(body.X+e.px(tocInset), e.tops[i]+e.px(codeRowTop), body.Width-2*e.px(tocInset),
 		e.heights[i]-e.px(codeRowTop+codeRowBottom))
 }

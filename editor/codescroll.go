@@ -58,7 +58,7 @@ func (e *Editor) isCodeText(b *Block) bool {
 // scrolling table's grid or board's columns.
 func (e *Editor) codeViewport(i int) float32 {
 	if e.boardShows(i) {
-		return e.boardRoom()
+		return e.boardRoom(i)
 	}
 	if _, ok := e.tableScrolls(i); ok {
 		return e.tableRoom(i)

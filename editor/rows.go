@@ -81,9 +81,12 @@ func (r *measuredRows) remeasure(id int64) {
 // its matches and the rowBasis are the same and the caret, the selection and a
 // table's live cell are elsewhere. The others are drawn from something that
 // can change without them: a picture that loads, a diagram that is rendered,
-// the notes a query finds, a board's filter, the note's headings.
+// the notes a query finds, a board's filter, the note's headings, the list item
+// a paragraph is in.
 func keepsHeight(b *Block) bool {
 	switch b.Kind {
+	case Paragraph:
+		return b.Indent == 0
 	case Image, Media:
 		return false
 	case Code:

@@ -387,7 +387,7 @@ func TestEquationNumbersPrint(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			c := e.mathColumn(e.tops[0])
+			c := e.mathColumn(0, e.tops[0])
 			n := e.label("(1)", e.chrome(roleStrong, text.Regular, e.tok().TextMuted))
 			w, nh := n.Size()
 			r := geom.NewRect(c.Right()-w, c.Y+(e.mathReadHeight(0)-nh)/2, w, nh)

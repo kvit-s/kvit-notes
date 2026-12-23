@@ -171,6 +171,9 @@ func (e *Editor) drawRow(gc *unison.Canvas, i int) {
 	if e.hover == b.ID && e.drag == nil && e.msel == nil && !d.ReadOnly && !e.seams.noGutter() {
 		e.drawGutter(gc, i)
 	}
+	if b.Kind == Quote || b.Quoted != 0 {
+		e.drawQuoteBar(gc, i)
+	}
 	switch b.Kind {
 	case Divider:
 		e.drawDivider(gc, i)
@@ -208,9 +211,6 @@ func (e *Editor) drawRow(gc *unison.Canvas, i int) {
 		if !e.calloutOpen(b) {
 			return
 		}
-	case Quote:
-		bar := geom.NewRect(body.X+e.markerLeft(b), e.tops[i], e.px(quoteBarWidth), e.heights[i])
-		e.fillRound(gc, bar, e.px(quoteBarWidth)/2, t.QuoteBar)
 	case Bullet, Numbered, Todo:
 		e.drawMarker(gc, i)
 	}
@@ -243,6 +243,17 @@ func (e *Editor) drawRow(gc *unison.Canvas, i int) {
 	e.drawDropCap(gc, i)
 }
 
+// drawQuoteBar draws the bar beside row i of a quote, down to the next row
+// when that is in the same quote.
+func (e *Editor) drawQuoteBar(gc *unison.Canvas, i int) {
+	bottom := e.tops[i] + e.heights[i]
+	if bs := e.Doc.Blocks; i+1 < len(e.tops) && sameQuote(&bs[i], &bs[i+1]) {
+		bottom = e.tops[i+1] + e.px(quoteBarWidth)
+	}
+	bar := geom.NewRect(e.bodyLeft()+e.px(contentLeft-quoteShift), e.tops[i], e.px(quoteBarWidth), bottom-e.tops[i])
+	e.fillRound(gc, bar, e.px(quoteBarWidth)/2, e.tok().QuoteBar)
+}
+
 // drawCodeText draws a code block's text clipped to its viewport.
 func (e *Editor) drawCodeText(gc *unison.Canvas, i int, l *blockLayout, o geom.Point) {
 	view := e.codeViewportRect(i)
@@ -260,7 +271,7 @@ func (e *Editor) drawCodeText(gc *unison.Canvas, i int, l *blockLayout, o geom.P
 func (e *Editor) drawDivider(gc *unison.Canvas, i int) {
 	b := &e.Doc.Blocks[i]
 	t := e.tok()
-	body := e.bodyRect(i)
+	body := e.contentRect(i)
 	c := t.Border
 	if e.Doc.Focused && e.Doc.Caret.Block == b.ID {
 		c = t.Accent
@@ -310,7 +321,7 @@ func (e *Editor) drawMarker(gc *unison.Canvas, i int) {
 	b := &d.Blocks[i]
 	t := e.tok()
 	l := e.layout(i)
-	x := e.bodyLeft() + e.markerLeft(b)
+	x := e.rowLeft(i) + e.markerLeft(b)
 	y := e.textOrigin(i).Y
 	st := l.style
 	st.Color = colour(t.TextSecondary)
@@ -356,12 +367,12 @@ func (e *Editor) checkBox(i int) geom.Rect {
 	l := e.layout(i)
 	s := e.px(checkBoxSize)
 	y := e.textOrigin(i).Y + max(0, (l.pitch-s)/2-e.px(1))
-	return geom.NewRect(e.bodyLeft()+e.markerLeft(b)+e.px(checkBoxInset), y, s, s)
+	return geom.NewRect(e.rowLeft(i)+e.markerLeft(b)+e.px(checkBoxInset), y, s, s)
 }
 
 // codePanel is a code block's panel.
 func (e *Editor) codePanel(i int) geom.Rect {
-	body := e.bodyRect(i)
+	body := e.contentRect(i)
 	top := e.tops[i] + e.px(codeRowTop)
 	return geom.NewRect(body.X+e.px(codeInset), top, body.Width-e.px(codeInset+contentRight), e.codePanelHeight(i))
 }

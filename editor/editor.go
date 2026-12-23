@@ -514,6 +514,11 @@ func (e *Editor) gapAfter(i int) float32 {
 
 // textLeft is how far a block's text starts from the body's left edge.
 func (e *Editor) textLeft(b *Block) float32 {
+	return e.quoteInset(b) + e.textLeftInside(b)
+}
+
+// textLeftInside is textLeft without the inset of a quote's block.
+func (e *Editor) textLeftInside(b *Block) float32 {
 	if x, ok := e.mathTextLeft(b); ok {
 		return x
 	}
@@ -527,7 +532,21 @@ func (e *Editor) textLeft(b *Block) float32 {
 	case b.Kind == Callout:
 		return e.px(codeInset + calloutText)
 	}
-	return e.px(contentLeft) + e.dropCapWidth(b)
+	return e.itemTextLeft(b) + e.dropCapWidth(b)
+}
+
+// itemTextLeft is where a paragraph's text starts: under the text of the list
+// item it belongs to, or as far in as a paragraph outside a list.
+func (e *Editor) itemTextLeft(b *Block) float32 {
+	if b.Kind == Paragraph && b.Indent > 0 {
+		bs := e.Doc.Blocks
+		if i := e.Doc.Index(b.ID); i >= 0 {
+			if j := itemOf(bs, i); j >= 0 {
+				return e.markerLeft(&bs[j]) + e.px(markerWidth(bs[j].Kind))
+			}
+		}
+	}
+	return e.px(contentLeft)
 }
 
 // markerLeft is where a list item's marker, or a quote's bar, starts from
@@ -611,12 +630,22 @@ func (e *Editor) bodyRect(i int) geom.Rect {
 	return geom.NewRect(e.bodyLeft(), e.tops[i], e.rowRight(i)-e.bodyLeft(), e.heights[i])
 }
 
+// contentRect is block i's row as its content is placed in it: bodyRect, or
+// inside a quote without the room its bar takes.
+func (e *Editor) contentRect(i int) geom.Rect {
+	r := e.bodyRect(i)
+	in := e.quoteInset(&e.Doc.Blocks[i])
+	r.X += in
+	r.Width -= in
+	return r
+}
+
 // layout is block i's text laid out for the current caret and selection,
 // from the cache when nothing it depends on has changed.
 func (e *Editor) layout(i int) *blockLayout {
 	d := e.Doc
 	b := &d.Blocks[i]
-	key := layoutKey{text: b.Text, attrs: b.Attrs, lang: b.Lang, kind: b.Kind, checked: b.Checked, width: e.textWidth(b), caret: -1,
+	key := layoutKey{text: b.Text, attrs: b.Attrs, lang: b.Lang, kind: b.Kind, checked: b.Checked, quoted: b.Quoted != 0, width: e.textWidth(b), caret: -1,
 		generation: e.generation, marks: marksKey(e.marks[b.ID]), noWrap: e.codeNoWrap(b)}
 	if e.wrapsCode(b) {
 		// A wrapped code block fills its panel, which can be wider than the
@@ -768,7 +797,12 @@ func (e *Editor) blockAt(y float32) int {
 func (e *Editor) visibleRows(r geom.Rect) (first, last int) {
 	first, last = len(e.tops), -1
 	for i := range e.tops {
-		if e.tops[i]+e.heights[i] < r.Y {
+		bottom := e.tops[i] + e.heights[i]
+		if bs := e.Doc.Blocks; i+1 < min(len(e.tops), len(bs)) && sameQuote(&bs[i], &bs[i+1]) {
+			// The quote's bar goes on to the next row.
+			bottom = e.tops[i+1]
+		}
+		if bottom < r.Y {
 			continue
 		}
 		if e.tops[i] > r.Bottom() {
@@ -799,7 +833,7 @@ func (e *Editor) caretRect() (geom.Rect, bool) {
 		if d.Caret.Off > 0 {
 			y += e.heights[i] - h
 		}
-		return geom.NewRect(e.bodyLeft(), y, e.px(caretWidth), h), true
+		return geom.NewRect(e.rowLeft(i), y, e.px(caretWidth), h), true
 	}
 	l := e.layout(i)
 	dr := l.drawn(d.Caret.Off)

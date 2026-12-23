@@ -21,10 +21,18 @@ func (r *renderer) plainText(blocks []block) string {
 	// outside the list family resets them all. A list counts on from its
 	// first item's number, as the editor numbers it.
 	var counters [maxIndent + 1]int
-	for _, b := range blocks {
+	for i, b := range blocks {
 		ordinal := 1
+		if i > 0 && blocks[i-1].quoted != b.quoted {
+			clear(counters[:])
+		}
 		if !b.kind.isList() {
-			counters = [maxIndent + 1]int{}
+			// An item's paragraph leaves the numbering of the lists it is in.
+			from := 0
+			if b.inItem() {
+				from = min(b.indent, len(counters))
+			}
+			clear(counters[from:])
 		} else {
 			level := min(max(b.indent, 0), maxIndent)
 			for deeper := level + 1; deeper <= maxIndent; deeper++ {
@@ -40,10 +48,18 @@ func (r *renderer) plainText(blocks []block) string {
 				counters[level] = 0
 			}
 		}
-		if text := r.blockText(b, ordinal); text != "" {
+		text := r.blockText(b, ordinal)
+		if b.quoted != 0 && b.kind != kQuote && text != "" {
+			text = "> " + strings.ReplaceAll(text, "\n", "\n> ")
+		}
+		if text != "" {
 			lines = append(lines, text)
 		}
-		lines = append(lines, "")
+		if b.quoted != 0 && i+1 < len(blocks) && blocks[i+1].quoted == b.quoted {
+			lines = append(lines, ">")
+		} else {
+			lines = append(lines, "")
+		}
 	}
 	return strings.Join(lines, "\n")
 }
@@ -65,7 +81,7 @@ func listPad(indent int) string { return strings.Repeat("  ", max(0, indent)) }
 func (r *renderer) blockText(b block, ordinal int) string {
 	switch b.kind {
 	case kParagraph:
-		return displayText(b.text)
+		return indentLines(displayText(b.text), 2*b.indent)
 	case kHeading:
 		return strings.Repeat("#", b.level) + " " + displayText(b.text)
 	case kBullet:

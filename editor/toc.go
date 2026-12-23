@@ -184,7 +184,7 @@ func (e *Editor) tocHeight() float32 {
 
 // tocCard is the card of the table of contents in row i.
 func (e *Editor) tocCard(i int) geom.Rect {
-	body := e.bodyRect(i)
+	body := e.contentRect(i)
 	return geom.NewRect(body.X+e.px(tocInset), e.tops[i]+e.px(codeRowTop), body.Width-2*e.px(tocInset),
 		e.heights[i]-e.px(codeRowTop+codeRowBottom))
 }

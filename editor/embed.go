@@ -391,7 +391,7 @@ func (e *Editor) embedCard(i int) (geom.Rect, ImageRef, bool) {
 	if shows {
 		o.Y += e.layout(i).height() + e.px(pictureGap)
 	}
-	body := e.bodyRect(i)
+	body := e.contentRect(i)
 	w := body.Width - 2*e.px(tocInset)
 	h := e.px(embedHeight)
 	b := &e.Doc.Blocks[i]

@@ -105,18 +105,19 @@ func TextFromSelection(blocks []editor.Block, indexes []int, opt Options) string
 func MarkdownFromSelection(blocks []editor.Block, indexes []int) string {
 	sorted := validIndexes(indexes, len(blocks))
 	slices.Sort(sorted)
+	picked := make([]editor.Block, len(sorted))
+	for n, i := range sorted {
+		picked[n] = blocks[i]
+	}
 	var sb strings.Builder
 	for n, i := range sorted {
 		if n > 0 {
-			if blocks[sorted[n-1]].Kind.IsList() && blocks[i].Kind.IsList() {
-				sb.WriteString("\n")
-			} else {
-				sb.WriteString("\n\n")
-			}
+			sb.WriteString(editor.Separator(blocks[sorted[n-1]], blocks[i]))
 		}
-		number := 1
-		if blocks[i].Kind == editor.Numbered {
-			number = editor.ListNumber(blocks, i)
+		number := editor.ListNumber(blocks, i)
+		if blocks[i].Kind == editor.Paragraph && editor.ListNumber(picked, n) < 0 {
+			// The item the paragraph belongs to is not among them.
+			number = -1
 		}
 		sb.WriteString(editor.BlockMarkdown(blocks[i], number))
 	}

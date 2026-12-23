@@ -51,7 +51,7 @@ func (k kind) isList() bool { return k == kBullet || k == kNumbered || k == kTod
 type block struct {
 	kind    kind
 	level   int    // a heading's level, 1 to 4
-	indent  int    // a list item's nesting, a quote's depth less one
+	indent  int    // a list item's nesting, one more than its item's for a paragraph in one, a quote's depth less one
 	text    string // the content, without its structural prefix
 	checked bool   // a to-do's box; a callout's fold
 	lang    string // a code fence's language; a callout's type
@@ -59,6 +59,7 @@ type block struct {
 	attrs   string // the <!--kvit …--> payload
 	origin  int    // the index of the editor block this came from
 	start   int    // a numbered item's first number when it begins a list
+	quoted  int64  // the number shared by the blocks of one quote read as blocks, or 0
 }
 
 // headingLevel is a heading's level, 1 to 4, or 0 for any other block.
@@ -92,7 +93,7 @@ func fromEditor(src []editor.Block, skipFrontMatter bool) []block {
 			continue
 		}
 		for _, x := range convert(b) {
-			x.origin = i
+			x.origin, x.quoted = i, b.Quoted
 			out = append(out, x)
 		}
 	}
@@ -116,7 +117,10 @@ func rereadDashes(text string) []block {
 			out = append(out, rereadDashes(b.Text)...)
 			continue
 		}
-		out = append(out, convert(b)...)
+		for _, x := range convert(b) {
+			x.quoted = b.Quoted
+			out = append(out, x)
+		}
 	}
 	return out
 }
@@ -205,8 +209,17 @@ func convert(b editor.Block) []block {
 	case editor.Raw:
 		return raw(b.Text, b.Attrs)
 	}
-	return paragraphs(b.Text, b.Attrs)
+	out := paragraphs(b.Text, b.Attrs)
+	for i := range out {
+		if out[i].kind == kParagraph {
+			out[i].indent = b.Indent
+		}
+	}
+	return out
 }
+
+// inItem reports whether a block is a paragraph of a list item.
+func (b *block) inItem() bool { return b.kind == kParagraph && b.indent > 0 }
 
 // paragraphs splits a paragraph around its image lines: a line that is
 // exactly one image expression is an image block of its own, whatever is

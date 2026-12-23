@@ -243,11 +243,27 @@ func newRenderer(doc []block, opt Options) *renderer {
 
 // body is the page's body for blocks. A run of list items of one
 // flavour (numbered, or bullets and to-dos together) is one list, and an item
-// deeper than the one before opens its sublist inside the still-open <li>.
+// deeper than the one before opens its sublist inside the still-open <li>. An
+// item's further paragraphs are inside its <li> too. The blocks of one quote
+// are inside one <blockquote>.
 func (r *renderer) body(blocks []block, slugs []string) string {
 	var sb strings.Builder
 	for i := 0; i < len(blocks); {
 		b := blocks[i]
+		if b.quoted != 0 {
+			var in []block
+			first := i
+			for ; i < len(blocks) && blocks[i].quoted == b.quoted; i++ {
+				x := blocks[i]
+				x.quoted = 0
+				if x.kind == kQuote && x.indent == 0 {
+					x.kind = kParagraph
+				}
+				in = append(in, x)
+			}
+			sb.WriteString("<blockquote>" + r.body(in, slugs[first:i]) + "</blockquote>")
+			continue
+		}
 		if b.kind.isList() {
 			ordered := b.kind == kNumbered
 			openTag, closeTag := "<ul>", "</ul>"
@@ -255,8 +271,17 @@ func (r *renderer) body(blocks []block, slugs []string) string {
 				openTag, closeTag = "<ol>", "</ol>"
 			}
 			depth := 0
-			for i < len(blocks) && blocks[i].kind.isList() && (blocks[i].kind == kNumbered) == ordered {
+			for i < len(blocks) && blocks[i].quoted == 0 && (blocks[i].inItem() || blocks[i].kind.isList() && (blocks[i].kind == kNumbered) == ordered) {
 				item := blocks[i]
+				if item.inItem() {
+					for depth > item.indent {
+						sb.WriteString("</li>" + closeTag)
+						depth--
+					}
+					sb.WriteString(r.blockHTML(item, slugs[i]))
+					i++
+					continue
+				}
 				target := max(0, item.indent) + 1
 				if depth == 0 || target > depth {
 					for depth < target {

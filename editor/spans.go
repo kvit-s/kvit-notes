@@ -38,7 +38,9 @@ type Span struct{ Start, End int }
 // besides the block's fields: a numbered item's number comes from the items
 // above it. An item that was "3. c" under two others, and is alone once they
 // are deleted, has the fields it was loaded with, while the editor shows it
-// as 1; it is written again when its ListNumber is not what it was at load.
+// as 1; it is written again when its ListNumber is not what it was at load. A
+// paragraph of a list item (Block.Indent) also needs its item: its span parsed
+// alone is a paragraph outside a list, with the indentation in its text.
 func ParseMarkdownSpans(src string) ([]Block, []Span) {
 	blocks, ranges := parseMarkdown(src)
 	// Where each line of src starts. The parser turns each "\r\n" into "\n"

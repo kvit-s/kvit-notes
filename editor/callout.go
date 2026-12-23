@@ -23,27 +23,19 @@ import (
 
 var reCallout = regexp.MustCompile(`^\[!([A-Za-z][A-Za-z0-9_-]*)\]([+-]?)\s*(.*)$`)
 
-// calloutMarkdown writes a callout: the header, then each body line after
-// "> ", an empty one as ">" so no line ends in a space.
+// calloutMarkdown writes a callout: the header, then the body's lines.
 func calloutMarkdown(b Block) string {
-	header := "> [!" + b.Lang + "]"
+	out := "[!" + b.Lang + "]"
 	if b.Checked {
-		header += "-"
+		out += "-"
 	}
 	if b.Title != "" {
-		header += " " + b.Title
+		out += " " + b.Title
 	}
-	out := []string{header}
 	if b.Text != "" {
-		for _, l := range strings.Split(b.Text, "\n") {
-			if l == "" {
-				out = append(out, ">")
-			} else {
-				out = append(out, "> "+l)
-			}
-		}
+		out += "\n" + b.Text
 	}
-	return strings.Join(out, "\n")
+	return quoteLines(out)
 }
 
 // calloutKind is how a callout type is drawn: the glyph before its title,

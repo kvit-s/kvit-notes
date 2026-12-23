@@ -1,99 +1,21 @@
 package export
 
-// Inline Markdown as the exporter reads it: the spans and how they nest, the
-// wiki-link grammar, the HTML each span is written as, and the text with
-// every marker removed.
-//
-// The editor package has its own span parser, for drawing and editing a
-// note. An export writes every span type as HTML, so this package has a
-// parser of its own for all of them.
+// Inline Markdown as the exporter writes it: the HTML of each span, and the
+// text with every marker removed. The inline package reads the spans, for the
+// editor as well, so an export shows the characters the editor draws.
 
 import (
 	"strings"
 	"unicode"
+
+	"github.com/kvit-s/kvit-notes/inline"
 )
 
-// fspan is one parsed span, in rune offsets of the text it was parsed from.
-// [start, start+openLen) is the opening marker, [end-closeLen, end) the
-// closing one. Children are the spans inside the content, in the same
-// coordinates; a verbatim span (code, maths, an escape, a wiki link, an
-// autolink) has none.
+// fspan is one span and the spans inside its content, in rune offsets of the
+// text it was read from.
 type fspan struct {
-	typ      string
-	start    int
-	end      int
-	openLen  int
-	closeLen int
-	url      string
-	color    string
+	inline.Span
 	children []fspan
-}
-
-type matcher int
-
-const (
-	delimiterPair matcher = iota
-	linkMatcher
-	autolinkMatcher
-	colorMatcher
-	mathMatcher
-	codeMatcher
-	escapeMatcher
-	wikiLinkMatcher
-)
-
-type spanDef struct {
-	name         string
-	matcher      matcher
-	open         string
-	verbatim     bool
-	wordBoundary bool
-	noSpace      bool
-}
-
-// spanDefs is kSpanTypes: the rows are tried in this order at each position
-// and the first complete match wins.
-var spanDefs = []spanDef{
-	{"bolditalic", delimiterPair, "***", false, false, false},
-	{"bold", delimiterPair, "**", false, false, false},
-	{"italic", delimiterPair, "*", false, false, false},
-	{"bolditalic", delimiterPair, "___", false, true, false},
-	{"bold", delimiterPair, "__", false, true, false},
-	{"italic", delimiterPair, "_", false, true, false},
-	{"strike", delimiterPair, "~~", false, false, false},
-	{"highlight", delimiterPair, "==", false, false, false},
-	{"underline", delimiterPair, "++", false, false, false},
-	{"superscript", delimiterPair, "^", false, false, true},
-	{"subscript", delimiterPair, "~", false, false, true},
-	{"code", codeMatcher, "`", true, false, false},
-	{"math", mathMatcher, "$", true, false, false},
-	{"escape", escapeMatcher, "\\", true, false, false},
-	{"color", colorMatcher, "", false, false, false},
-	{"wikilink", wikiLinkMatcher, "[[", true, false, false},
-	{"link", linkMatcher, "", false, false, false},
-	{"autolink", autolinkMatcher, "", true, false, false},
-}
-
-// The parse is bounded: nesting stops at 24 levels, and every scanning loop
-// spends from one budget shared by the whole parse, after which the
-// remaining text stays literal.
-const (
-	maxSpanDepth      = 24
-	parseStepFloor    = 2_000_000
-	parseStepsPerRune = 512
-)
-
-type parseState struct {
-	depth  int
-	steps  int64
-	budget int64
-}
-
-func (s *parseState) exhausted() bool { return s.steps > s.budget }
-
-func (s *parseState) spend(n int) bool {
-	s.steps += int64(n)
-	return s.steps <= s.budget
 }
 
 func isLetterOrNumber(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }
@@ -101,16 +23,6 @@ func isLetterOrNumber(r rune) bool { return unicode.IsLetter(r) || unicode.IsNum
 // isSpace reports whether r is white space as Unicode defines it, the
 // no-break space included.
 func isSpace(r rune) bool { return unicode.IsSpace(r) }
-
-// escapedAt reports whether the character at pos is escaped by an odd run of
-// backslashes before it.
-func escapedAt(md []rune, pos int) bool {
-	n := 0
-	for i := pos - 1; i >= 0 && md[i] == '\\'; i-- {
-		n++
-	}
-	return n&1 != 0
-}
 
 // indexRunes is where marker first occurs in md at or after from, or -1.
 func indexRunes(md []rune, marker []rune, from int) int {
@@ -149,559 +61,30 @@ func hasPrefixAt(md []rune, pos int, prefix string) bool {
 	return true
 }
 
-func containsRune(md []rune, r rune) bool { return indexRune(md, r, 0) >= 0 }
-
-func familyHasLongerThan(c rune, n int) bool {
-	for _, d := range spanDefs {
-		if d.matcher == delimiterPair && len(d.open) > n && rune(d.open[0]) == c {
-			return true
-		}
-	}
-	return false
-}
-
-func familyHasDouble(c rune) bool {
-	for _, d := range spanDefs {
-		if d.matcher == delimiterPair && len(d.open) == 2 && rune(d.open[0]) == c {
-			return true
-		}
-	}
-	return false
-}
-
-// matchDelimiter is the symmetric-marker matcher: the span end, or -1.
-func matchDelimiter(md []rune, pos int, marker string, wordBoundary bool, st *parseState, noSpace bool) int {
-	mk := []rune(marker)
-	c := mk[0]
-	n := len(mk)
-	if pos+n > len(md) {
-		return -1
-	}
-	for i := 0; i < n; i++ {
-		if md[pos+i] != c {
-			return -1
-		}
-	}
-	if wordBoundary && pos > 0 && (isLetterOrNumber(md[pos-1]) || md[pos-1] == c) {
-		return -1
-	}
-	if n == 3 && !wordBoundary {
-		from := pos + 3
-		for {
-			closePos := indexRunes(md, mk, from)
-			stop := closePos
-			if stop < 0 {
-				stop = len(md)
-			}
-			if !st.spend(stop - from + 1) {
-				return -1
-			}
-			if closePos == -1 {
-				return -1
-			}
-			if escapedAt(md, closePos) {
-				from = closePos + 1
-				continue
-			}
-			if closePos > pos+3 {
-				return closePos + 3
-			}
-			return -1
-		}
-	}
-	if n < 3 && pos+n < len(md) && md[pos+n] == c && familyHasLongerThan(c, n) {
-		return -1
-	}
-	contentLimit := len(md)
-	if noSpace {
-		for i := pos + n; i < len(md); i++ {
-			if !st.spend(1) {
-				return -1
-			}
-			if isSpace(md[i]) {
-				contentLimit = i
-				break
-			}
-		}
-	}
-	searchStart := pos + n
-	for searchStart < len(md) {
-		cand := indexRunes(md, mk, searchStart)
-		stop := cand
-		if stop < 0 {
-			stop = len(md)
-		}
-		if !st.spend(stop - searchStart + 1) {
-			return -1
-		}
-		if cand == -1 || cand > contentLimit {
-			return -1
-		}
-		if cand > pos+n {
-			if escapedAt(md, cand) {
-				searchStart = cand + 1
-				continue
-			}
-			if md[cand-1] == c {
-				searchStart = cand + 1
-				continue
-			}
-			if wordBoundary && cand+n < len(md) && isLetterOrNumber(md[cand+n]) {
-				searchStart = cand + 1
-				continue
-			}
-			if n == 1 && familyHasDouble(c) && cand+1 < len(md) && md[cand+1] == c {
-				dblClose := indexRunes(md, []rune{c, c}, cand+2)
-				if dblClose != -1 && indexRune(md, c, dblClose+2) != -1 {
-					searchStart = dblClose + 2
-					continue
-				}
-			}
-			return cand + n
-		}
-		searchStart = cand + 1
-	}
-	return -1
-}
-
-// codeRunScan holds one backtick run's closing candidates, found once for
-// the whole run: for each opening length, where the first closing run of
-// exactly that length starts, or -1.
-type codeRunScan struct {
-	runStart, runEnd int
-	firstClose       []int
-	built            bool
-}
-
-func (c *codeRunScan) covers(pos int) bool {
-	return c.built && pos >= c.runStart && pos < c.runEnd
-}
-
-func (c *codeRunScan) build(md []rune, pos int, st *parseState) {
-	start := pos
-	for start > 0 && md[start-1] == '`' {
-		start--
-	}
-	end := pos
-	for end < len(md) && md[end] == '`' {
-		end++
-	}
-	c.runStart, c.runEnd, c.built = start, end, true
-	longest := end - start
-	c.firstClose = make([]int, longest+1)
-	for i := range c.firstClose {
-		c.firstClose[i] = -1
-	}
-	st.spend(longest)
-	i := end
-	for i < len(md) {
-		if md[i] != '`' {
-			i++
-			if !st.spend(1) {
-				return
-			}
-			continue
-		}
-		run := 0
-		for i+run < len(md) && md[i+run] == '`' {
-			run++
-		}
-		if run <= longest && c.firstClose[run] < 0 {
-			c.firstClose[run] = i
-		}
-		i += run
-		if !st.spend(run) {
-			return
-		}
-	}
-}
-
-func canStartWith(d spanDef, c rune) bool {
-	switch d.matcher {
-	case delimiterPair:
-		return c == rune(d.open[0])
-	case codeMatcher:
-		return c == '`'
-	case mathMatcher:
-		return c == '$'
-	case escapeMatcher:
-		return c == '\\'
-	case colorMatcher:
-		return c == '<'
-	case wikiLinkMatcher, linkMatcher:
-		return c == '['
-	case autolinkMatcher:
-		return c == 'h'
-	}
-	return true
-}
-
-func isColorSpace(c rune) bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'
-}
-
 func isHexDigit(c rune) bool {
 	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 }
 
 func isASCIILetter(c rune) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
 
-// matchColorOpen recognises <span style="color:VALUE"> at pos: the marker's
-// length and the value, or -1.
-func matchColorOpen(md []rune, pos int) (int, string) {
-	const prefix = "<span style="
-	if !hasPrefixAt(md, pos, prefix) {
-		return -1, ""
-	}
-	i := pos + len(prefix)
-	if i >= len(md) {
-		return -1, ""
-	}
-	quote := md[i]
-	if quote != '"' && quote != '\'' {
-		return -1, ""
-	}
-	i++
-	if !hasPrefixAt(md, i, "color:") {
-		return -1, ""
-	}
-	i += len("color:")
-	for i < len(md) && isColorSpace(md[i]) {
-		i++
-	}
-	valueStart := i
-	if i < len(md) && md[i] == '#' {
-		i++
-		digits := 0
-		for i < len(md) && isHexDigit(md[i]) {
-			i++
-			digits++
-		}
-		if digits != 3 && digits != 6 {
-			return -1, ""
-		}
-	} else {
-		for i < len(md) && isASCIILetter(md[i]) {
-			i++
-		}
-		if i == valueStart {
-			return -1, ""
-		}
-	}
-	valueEnd := i
-	for i < len(md) && isColorSpace(md[i]) {
-		i++
-	}
-	if i >= len(md) || md[i] != quote {
-		return -1, ""
-	}
-	i++
-	if i >= len(md) || md[i] != '>' {
-		return -1, ""
-	}
-	i++
-	return i - pos, string(md[valueStart:valueEnd])
-}
-
-// wikiMatch reads a [[target#heading|alias]] wiki link at pos.
-// It returns the occurrence's length, the target's length (before any "|"),
-// the trimmed target, and whether it has an alias.
-func wikiMatch(md []rune, pos int) (length, targetLen int, target string, alias, ok bool) {
-	if pos < 0 || pos+1 >= len(md) || md[pos] != '[' || md[pos+1] != '[' || escapedAt(md, pos) {
-		return
-	}
-	closeAt := indexRunes(md, []rune("]]"), pos+2)
-	if closeAt < 0 {
-		return
-	}
-	inner := md[pos+2 : closeAt]
-	if len(inner) == 0 || containsRune(inner, '\n') || containsRune(inner, '[') || containsRune(inner, ']') {
-		return
-	}
-	pipe := indexRune(inner, '|', 0)
-	targetPart := inner
-	var aliasPart []rune
-	if pipe >= 0 {
-		targetPart = inner[:pipe]
-		aliasPart = inner[pipe+1:]
-		if strings.TrimSpace(string(aliasPart)) == "" || containsRune(aliasPart, '|') {
-			return
-		}
-	}
-	hash := indexRune(targetPart, '#', 0)
-	note := targetPart
-	var heading []rune
-	if hash >= 0 {
-		note = targetPart[:hash]
-		heading = targetPart[hash+1:]
-	}
-	if containsRune(heading, '#') || (hash >= 0 && strings.TrimSpace(string(heading)) == "") ||
-		(strings.TrimSpace(string(note)) == "" && hash < 0) {
-		return
-	}
-	return closeAt + 2 - pos, len(targetPart), trimSpace(string(targetPart)), pipe >= 0, true
-}
-
 // trimSpace trims white space, as isSpace has it, from both ends of s.
 func trimSpace(s string) string { return strings.TrimFunc(s, isSpace) }
 
-// escapable is what a backslash escapes: CommonMark's ASCII punctuation, as
-// the editor reads it (editor.isASCIIPunct), so an export shows a note's
-// characters as the editor draws them.
-const escapable = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"
-
-func matchTypeAt(d spanDef, md []rune, pos int, sp *fspan, st *parseState, runs *codeRunScan) bool {
-	if st.exhausted() {
-		return false
-	}
-	if pos > 0 && escapedAt(md, pos) {
-		return false
-	}
-	switch d.matcher {
-	case delimiterPair:
-		end := matchDelimiter(md, pos, d.open, d.wordBoundary, st, d.noSpace)
-		if end < 0 {
-			return false
-		}
-		sp.openLen = len(d.open)
-		sp.closeLen = len(d.open)
-		sp.end = end
-	case codeMatcher:
-		if md[pos] != '`' {
-			return false
-		}
-		if !runs.covers(pos) {
-			runs.build(md, pos, st)
-		}
-		openLen := runs.runEnd - pos
-		closeAt := -1
-		if openLen < len(runs.firstClose) {
-			closeAt = runs.firstClose[openLen]
-		}
-		if closeAt < 0 || closeAt == pos+openLen {
-			return false
-		}
-		sp.openLen = openLen
-		sp.closeLen = openLen
-		sp.end = closeAt + openLen
-	case linkMatcher:
-		if md[pos] != '[' {
-			return false
-		}
-		closeBracket := indexRunes(md, []rune("]("), pos+1)
-		stop := closeBracket
-		if stop < 0 {
-			stop = len(md)
-		}
-		if !st.spend(stop - pos) {
-			return false
-		}
-		if closeBracket <= pos+1 {
-			return false
-		}
-		text := md[pos+1 : closeBracket]
-		if containsRune(text, '[') || containsRune(text, ']') || containsRune(text, '\n') {
-			return false
-		}
-		closeParen := indexRune(md, ')', closeBracket+2)
-		stop = closeParen
-		if stop < 0 {
-			stop = len(md)
-		}
-		if !st.spend(stop - closeBracket) {
-			return false
-		}
-		if closeParen == -1 {
-			return false
-		}
-		url := md[closeBracket+2 : closeParen]
-		if containsRune(url, ' ') || containsRune(url, '\n') || containsRune(url, '(') {
-			return false
-		}
-		sp.openLen = 1
-		sp.closeLen = closeParen - closeBracket + 1
-		sp.end = closeParen + 1
-		sp.url = string(url)
-	case colorMatcher:
-		openLen, value := matchColorOpen(md, pos)
-		if openLen < 0 {
-			return false
-		}
-		const closeTag = "</span>"
-		depth := 0
-		i := pos + openLen
-		closeAt := -1
-		for i < len(md) {
-			if !st.spend(1) {
-				return false
-			}
-			if nest, _ := matchColorOpen(md, i); nest > 0 {
-				depth++
-				i += nest
-				continue
-			}
-			if hasPrefixAt(md, i, closeTag) {
-				if depth == 0 {
-					closeAt = i
-					break
-				}
-				depth--
-				i += len(closeTag)
-				continue
-			}
-			i++
-		}
-		if closeAt < 0 || closeAt == pos+openLen {
-			return false
-		}
-		sp.openLen = openLen
-		sp.closeLen = len(closeTag)
-		sp.end = closeAt + len(closeTag)
-		sp.color = value
-	case mathMatcher:
-		if md[pos] != '$' {
-			return false
-		}
-		contentStart := pos + 1
-		if contentStart >= len(md) {
-			return false
-		}
-		after := md[contentStart]
-		if isSpace(after) || after == '$' {
-			return false
-		}
-		closeAt := -1
-		for i := contentStart; i < len(md); i++ {
-			if !st.spend(1) {
-				return false
-			}
-			c := md[i]
-			if c == '\n' {
-				return false
-			}
-			if c == '$' {
-				if escapedAt(md, i) {
-					continue
-				}
-				spaceBefore := isSpace(md[i-1])
-				digitAfter := i+1 < len(md) && unicode.IsDigit(md[i+1])
-				if !spaceBefore && !digitAfter && i > contentStart {
-					closeAt = i
-				}
-				break
-			}
-		}
-		if closeAt < 0 {
-			return false
-		}
-		sp.openLen = 1
-		sp.closeLen = 1
-		sp.end = closeAt + 1
-	case wikiLinkMatcher:
-		length, targetLen, target, alias, ok := wikiMatch(md, pos)
-		if !ok {
-			return false
-		}
-		sp.openLen = 2
-		if alias {
-			sp.openLen = targetLen + 3
-		}
-		sp.closeLen = 2
-		sp.end = pos + length
-		sp.url = "kvit-note:" + target
-	case escapeMatcher:
-		if md[pos] != '\\' || pos+1 >= len(md) || !strings.ContainsRune(escapable, md[pos+1]) {
-			return false
-		}
-		sp.openLen = 1
-		sp.closeLen = 0
-		sp.end = pos + 2
-	case autolinkMatcher:
-		if pos > 0 && (isLetterOrNumber(md[pos-1]) || md[pos-1] == '/') {
-			return false
-		}
-		schemeLen := 0
-		switch {
-		case hasPrefixAt(md, pos, "https://"):
-			schemeLen = 8
-		case hasPrefixAt(md, pos, "http://"):
-			schemeLen = 7
-		default:
-			return false
-		}
-		end := pos + schemeLen
-		for end < len(md) && !isSpace(md[end]) && md[end] != ')' && md[end] != ']' {
-			end++
-			if !st.spend(1) {
-				return false
-			}
-		}
-		for end > pos+schemeLen && strings.ContainsRune(".,;:!?", md[end-1]) {
-			end--
-		}
-		if end == pos+schemeLen {
-			return false
-		}
-		sp.openLen = 0
-		sp.closeLen = 0
-		sp.end = end
-		sp.url = string(md[pos:end])
-	}
-	sp.start = pos
-	sp.typ = d.name
-	return true
-}
-
-func shiftSpan(sp *fspan, by int) {
-	sp.start += by
-	sp.end += by
-	for i := range sp.children {
-		shiftSpan(&sp.children[i], by)
-	}
-}
-
 // parseSpans returns the spans of an inline Markdown text.
 func parseSpans(md []rune) []fspan {
-	st := &parseState{budget: parseStepFloor + parseStepsPerRune*int64(len(md))}
-	return parseSpansWith(md, st)
-}
-
-func parseSpansWith(md []rune, st *parseState) []fspan {
-	var spans []fspan
-	var runs codeRunScan
-	pos := 0
-	for pos < len(md) {
-		matched := false
-		lead := md[pos]
-		for _, d := range spanDefs {
-			if !canStartWith(d, lead) {
-				continue
-			}
-			var sp fspan
-			if !matchTypeAt(d, md, pos, &sp, st, &runs) {
-				continue
-			}
-			contentLen := sp.end - sp.start - sp.openLen - sp.closeLen
-			if !d.verbatim && contentLen > 0 && st.depth < maxSpanDepth {
-				content := md[pos+sp.openLen : pos+sp.openLen+contentLen]
-				st.depth++
-				sp.children = parseSpansWith(content, st)
-				st.depth--
-				for i := range sp.children {
-					shiftSpan(&sp.children[i], sp.start+sp.openLen)
-				}
-			}
-			pos = sp.end
-			spans = append(spans, sp)
-			matched = true
-			break
+	flat := inline.Parse(md)
+	var nest func(end int) []fspan
+	nest = func(end int) []fspan {
+		var out []fspan
+		for len(flat) > 0 && flat[0].Start < end {
+			sp := fspan{Span: flat[0]}
+			flat = flat[1:]
+			sp.children = nest(sp.CEnd)
+			out = append(out, sp)
 		}
-		if !matched {
-			pos++
-			st.spend(1)
-		}
+		return out
 	}
-	return spans
+	return nest(len(md))
 }
 
 // displayText is the text with the markers of every span, at every depth,
@@ -714,11 +97,11 @@ func displayText(markdown string) string {
 	var walk func(spans []fspan)
 	walk = func(spans []fspan) {
 		for _, sp := range spans {
-			out = append(out, md[pos:sp.start]...)
-			pos = sp.start + sp.openLen
+			out = append(out, md[pos:sp.Start]...)
+			pos = sp.CStart
 			walk(sp.children)
-			out = append(out, md[pos:sp.end-sp.closeLen]...)
-			pos = sp.end
+			out = append(out, md[pos:sp.CEnd]...)
+			pos = sp.End
 		}
 	}
 	walk(parseSpans(md))
@@ -798,48 +181,52 @@ func safeHref(url string) string {
 // *sawMath.
 func inlineHTML(markdown string, sawMath *bool) string {
 	md := []rune(markdown)
+	inLink := false
 	var list func(spans []fspan, lo, hi int) string
 	one := func(sp fspan) string {
-		cs, ce := sp.start+sp.openLen, sp.end-sp.closeLen
 		var inner string
-		switch sp.typ {
-		case "code", "autolink", "math", "escape":
-			inner = esc(string(md[cs:ce]))
+		switch sp.Kind {
+		case inline.Math, inline.Code, inline.Escape:
+			inner = esc(string(md[sp.CStart:sp.CEnd]))
+		case inline.Link:
+			// HTML has no link inside a link.
+			href := safeHref(sp.Address(md))
+			if inLink || href == "" {
+				return list(sp.children, sp.CStart, sp.CEnd)
+			}
+			inLink = true
+			inner = list(sp.children, sp.CStart, sp.CEnd)
+			inLink = false
+			return `<a href="` + esc(href) + `">` + inner + "</a>"
 		default:
-			inner = list(sp.children, cs, ce)
+			inner = list(sp.children, sp.CStart, sp.CEnd)
 		}
-		switch sp.typ {
-		case "math":
+		switch sp.Kind {
+		case inline.Math:
 			if sawMath != nil {
 				*sawMath = true
 			}
 			return `\(` + inner + `\)`
-		case "bold":
+		case inline.Bold:
 			return "<strong>" + inner + "</strong>"
-		case "italic":
+		case inline.Italic:
 			return "<em>" + inner + "</em>"
-		case "bolditalic":
+		case inline.BoldItalic:
 			return "<strong><em>" + inner + "</em></strong>"
-		case "strike":
+		case inline.Strike:
 			return "<s>" + inner + "</s>"
-		case "underline":
+		case inline.Underline:
 			return "<u>" + inner + "</u>"
-		case "highlight":
+		case inline.Highlight:
 			return "<mark>" + inner + "</mark>"
-		case "code":
+		case inline.Code:
 			return "<code>" + inner + "</code>"
-		case "superscript":
+		case inline.Sup:
 			return "<sup>" + inner + "</sup>"
-		case "subscript":
+		case inline.Sub:
 			return "<sub>" + inner + "</sub>"
-		case "color":
-			return `<span style="color:` + esc(sp.color) + `">` + inner + "</span>"
-		case "link", "autolink":
-			href := safeHref(sp.url)
-			if href == "" {
-				return inner
-			}
-			return `<a href="` + esc(href) + `">` + inner + "</a>"
+		case inline.Color:
+			return `<span style="color:` + esc(sp.Color) + `">` + inner + "</span>"
 		}
 		return inner
 	}
@@ -847,18 +234,11 @@ func inlineHTML(markdown string, sawMath *bool) string {
 		var sb strings.Builder
 		pos := lo
 		for _, sp := range spans {
-			if sp.start < lo || sp.end > hi {
-				continue
-			}
-			if pos < sp.start {
-				sb.WriteString(escFlowing(string(md[pos:sp.start])))
-			}
+			sb.WriteString(escFlowing(string(md[pos:sp.Start])))
 			sb.WriteString(one(sp))
-			pos = sp.end
+			pos = sp.End
 		}
-		if pos < hi {
-			sb.WriteString(escFlowing(string(md[pos:hi])))
-		}
+		sb.WriteString(escFlowing(string(md[pos:hi])))
 		return sb.String()
 	}
 	return list(parseSpans(md), 0, len(md))

@@ -369,7 +369,7 @@ func (e *Editor) layHeader(cb *colBox, buttons, folded bool) {
 // board is a board block's layout, from a cache.
 func (e *Editor) board(i int) *boardLayout {
 	b := &e.Doc.Blocks[i]
-	width := e.boardRoom()
+	width := e.boardRoom(i)
 	v := e.viewOf(b.ID)
 	key := fmt.Sprintf("%s|%v|%d|%v|%s|%v|%v|%d|%d|%v", b.Text, width, e.generation, v.hideDone, v.label, v.folded,
 		e.boardHoverID == b.ID, e.boardHoverCol, e.boardHoverIdx, e.Printing)
@@ -392,7 +392,7 @@ type cachedBoard struct {
 // boardOrigin is where a board's layout starts in the editor: left of the
 // note's text for a board that is scrolled.
 func (e *Editor) boardOrigin(i int) geom.Point {
-	x := e.bodyLeft()
+	x := e.rowLeft(i)
 	if e.boardScrolls(i) {
 		x -= e.codeScrollOf(e.Doc.Blocks[i].ID)
 	}

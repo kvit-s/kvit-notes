@@ -39,7 +39,7 @@ func TestInlineSpans(t *testing.T) {
 		{"[[Note]]", []spanKind{sWiki}},
 		{"snake_case_name", nil},
 		{"~~s~~ ==h== ++u++", []spanKind{sStrike, sHighlight, sUnderline}},
-		{"****", []spanKind{sBold}},
+		{"****", nil}, // nothing inside, so the stars stay
 		{"a ** b", nil},
 		{"2 * 3 * 4", nil},
 	}

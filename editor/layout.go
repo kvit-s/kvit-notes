@@ -33,6 +33,7 @@ type layoutKey struct {
 	lang       string // a code block's language, which its colours follow
 	kind       Kind
 	checked    bool
+	quoted     bool // in a quote, whose text has a colour of its own
 	width      float32
 	caret      int    // -1 when the block does not hold the caret
 	selA, selB int    // the selection inside the block, in source offsets
@@ -162,6 +163,35 @@ func withSelection(e *Editor, st text.Style, f runeFlags) text.Style {
 	return st
 }
 
+// maxColouredLine is the longest line of code, in characters, drawn in syntax
+// colours. Every coloured piece of a line is a run of its own, and laying a
+// line out takes time that grows with its runs times its length: a line of
+// 240,000 characters of JSON took 11.6 s with its colours and 0.6 s without.
+const maxColouredLine = 10_000
+
+// syntaxFlags is fl with the syntax colours of code in a language, drawn as
+// disp, a class to a run. A line longer than maxColouredLine gets none.
+func syntaxFlags(lang, code string, disp []rune, fl []runeFlags) []runeFlags {
+	plain := fl
+	fl = slices.Clone(fl)
+	for _, sp := range highlight.Highlight(lang, code) {
+		for k := sp.Start; k < sp.End && k < len(fl); k++ {
+			fl[k] |= codeClassFlag[sp.Class]
+		}
+	}
+	for start := 0; start < len(disp); {
+		end := start
+		for end < len(disp) && disp[end] != '\n' {
+			end++
+		}
+		if end-start > maxColouredLine {
+			copy(fl[start:end], plain[start:end])
+		}
+		start = end + 1
+	}
+	return fl
+}
+
 // layOut lays a block's text out at a width for the given caret and
 // selection. With noWrap its lines run past the width. caret is -1 when the
 // block does not hold the caret, and selA == selB when nothing in it is
@@ -182,13 +212,7 @@ func (e *Editor) layOut(b *Block, width float32, noWrap bool, caret, selA, selB 
 	proj := e.typesetInline(project(src, spans, reveal), e.blockStyle(b), true)
 	fl := proj.flags
 	if b.Kind == Code && b.Lang != "" {
-		// Syntax colours, a class to a run.
-		fl = slices.Clone(fl)
-		for _, sp := range highlight.Highlight(b.Lang, b.Text) {
-			for k := sp.Start; k < sp.End && k < len(fl); k++ {
-				fl[k] |= codeClassFlag[sp.Class]
-			}
-		}
+		fl = syntaxFlags(b.Lang, b.Text, proj.Disp, fl)
 	}
 	proj.colors = e.fenceColours(b, proj.colors)
 	if b.Kind == Todo && b.Checked {

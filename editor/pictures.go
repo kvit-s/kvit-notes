@@ -8,8 +8,10 @@ package editor
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"image"
 	_ "image/gif" // pictures a document names may be GIFs
 	_ "image/jpeg"
@@ -208,6 +210,14 @@ func (s svgPicture) LogicalSize() geom.Size { return s.Size() }
 // the text is read, which is also the read that crashes WSLg's compositor
 // while it is still fetching the picture from Windows.
 func SavePastedPicture(dir, folder, slug string) (string, bool) {
+	return savePasted(dir, func(data []byte) (string, error) {
+		return StorePicture(dir, folder, slug, data, time.Now())
+	})
+}
+
+// savePasted gives store the picture on the clipboard, in each form it is
+// there as until store takes one.
+func savePasted(dir string, store func(data []byte) (string, error)) (string, bool) {
 	if dir == "" {
 		return "", false
 	}
@@ -219,12 +229,12 @@ func SavePastedPicture(dir, folder, slug string) (string, bool) {
 		if len(data) == 0 {
 			continue
 		}
-		if stored, err := StorePicture(dir, folder, slug, data, time.Now()); err == nil {
+		if stored, err := store(data); err == nil {
 			return stored, true
 		}
 	}
 	if data, ok := platform.WindowsClipboardPicture(); ok {
-		if stored, err := StorePicture(dir, folder, slug, data, time.Now()); err == nil {
+		if stored, err := store(data); err == nil {
 			return stored, true
 		}
 	}
@@ -232,18 +242,48 @@ func SavePastedPicture(dir, folder, slug string) (string, bool) {
 }
 
 // StorePicture writes picture bytes into dir/folder as SavePastedPicture
-// names them, re-encoded as PNG, and answers the path from dir.
+// names them, and answers the path from dir. The file is whole when it
+// returns. A PNG is written as it is, without what it says about itself
+// (plainPNG), which takes a few milliseconds for a screenshot of a whole
+// screen; any other picture is decoded and written as PNG, which takes a
+// quarter of a second or more for one that size, and which
+// StorePictureInBackground does while the window goes on.
 func StorePicture(dir, folder, slug string, data []byte, at time.Time) (string, error) {
+	out, ok := plainPNG(data)
+	if !ok {
+		var err error
+		if out, err = asPNG(data); err != nil {
+			return "", err
+		}
+	}
+	stored, _, err := writePictureFile(dir, folder, slug, out, at)
+	return stored, err
+}
+
+// asPNG is a picture in any format Go reads as a PNG, with the fastest
+// compression, since a paste or a message being sent waits for it.
+func asPNG(data []byte) ([]byte, error) {
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
+	var b bytes.Buffer
+	if err := (&png.Encoder{CompressionLevel: png.BestSpeed}).Encode(&b, img); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}
+
+// writePictureFile writes a picture's bytes into dir/folder under a name no
+// file there has, as SavePastedPicture says, and answers the path from dir
+// and the file itself.
+func writePictureFile(dir, folder, slug string, data []byte, at time.Time) (stored, file string, err error) {
 	if folder == "" {
 		folder = "assets"
 	}
 	target := filepath.Join(dir, filepath.FromSlash(folder))
 	if err := os.MkdirAll(target, 0o755); err != nil {
-		return "", err
+		return "", "", err
 	}
 	base := assetSegment(slug, "image") + "-" + at.Format("20060102-150405")
 	name := base + ".png"
@@ -253,19 +293,63 @@ func StorePicture(dir, folder, slug string, data []byte, at time.Time) (string, 
 		}
 		name = fmt.Sprintf("%s-%d.png", base, n)
 	}
-	var out bytes.Buffer
-	if err := png.Encode(&out, img); err != nil {
-		return "", err
+	file = filepath.Join(target, name)
+	if err := os.WriteFile(file, data, 0o644); err != nil {
+		return "", "", err
 	}
-	abs := filepath.Join(target, name)
-	if err := os.WriteFile(abs, out.Bytes(), 0o644); err != nil {
-		return "", err
-	}
-	rel, err := filepath.Rel(dir, abs)
+	rel, err := filepath.Rel(dir, file)
 	if err != nil {
-		return filepath.ToSlash(abs), nil
+		return filepath.ToSlash(file), file, nil
 	}
-	return filepath.ToSlash(rel), nil
+	return filepath.ToSlash(rel), file, nil
+}
+
+// pngChunks are the parts of a PNG that say what the picture looks like. The
+// others say who or what made it, when and where, or are a program's own.
+var pngChunks = map[string]bool{
+	"IHDR": true, "PLTE": true, "IDAT": true, "IEND": true, "tRNS": true,
+	"cHRM": true, "gAMA": true, "iCCP": true, "sRGB": true, "sBIT": true, "cICP": true,
+	"bKGD": true, "pHYs": true,
+}
+
+// plainPNG is a whole PNG's bytes without the parts that are not the picture,
+// and without anything after its end, where Windows' clipboard can leave
+// some bytes. It is false for data that is not a PNG or is damaged. Every
+// part of a PNG has a checksum, so nothing has to be decoded to find that out.
+func plainPNG(data []byte) ([]byte, bool) {
+	const signature = "\x89PNG\r\n\x1a\n"
+	if !bytes.HasPrefix(data, []byte(signature)) {
+		return nil, false
+	}
+	if _, err := png.DecodeConfig(bytes.NewReader(data)); err != nil {
+		return nil, false
+	}
+	out := make([]byte, len(signature), len(data))
+	copy(out, signature)
+	pixels := false
+	for rest := data[len(signature):]; ; {
+		// A length, a name of four letters, that many bytes, and a checksum of
+		// the name and the bytes.
+		if len(rest) < 12 {
+			return nil, false
+		}
+		size := uint64(binary.BigEndian.Uint32(rest))
+		if size > uint64(len(rest)-12) {
+			return nil, false
+		}
+		chunk, name := rest[:size+12], string(rest[4:8])
+		if crc32.ChecksumIEEE(chunk[4:size+8]) != binary.BigEndian.Uint32(chunk[size+8:]) {
+			return nil, false
+		}
+		if pngChunks[name] {
+			out = append(out, chunk...)
+		}
+		pixels = pixels || name == "IDAT"
+		if name == "IEND" {
+			return out, pixels
+		}
+		rest = rest[len(chunk):]
+	}
 }
 
 // assetSegment keeps letters, digits, "-", "_" and spaces, turning any run

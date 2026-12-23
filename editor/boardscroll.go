@@ -38,15 +38,15 @@ const boardEdgeEvery = 16 * time.Millisecond
 // boardScrolls reports whether block i is a board drawn as its columns and
 // wider than the note's text.
 func (e *Editor) boardScrolls(i int) bool {
-	return !e.Printing && i >= 0 && i < len(e.Doc.Blocks) && e.boardShows(i) && e.board(i).width > e.boardRoom()+0.5
+	return !e.Printing && i >= 0 && i < len(e.Doc.Blocks) && e.boardShows(i) && e.board(i).width > e.boardRoom(i)+0.5
 }
 
-// boardRoom is the width a board is laid out for and seen through.
-func (e *Editor) boardRoom() float32 { return e.bodyRight() - e.bodyLeft() }
+// boardRoom is the width block i's board is laid out for and seen through.
+func (e *Editor) boardRoom(i int) float32 { return e.bodyRight() - e.rowLeft(i) }
 
 // boardView is the part of the editor block i's board is seen through.
 func (e *Editor) boardView(i int) geom.Rect {
-	return geom.NewRect(e.bodyLeft(), e.tops[i], e.boardRoom(), e.heights[i])
+	return geom.NewRect(e.rowLeft(i), e.tops[i], e.boardRoom(i), e.heights[i])
 }
 
 // inBoardView reports whether where is on block i's board as it is seen,
@@ -81,7 +81,7 @@ func (e *Editor) revealColumn(i, col int) {
 		return
 	}
 	r, id, pad := cols[col].r, e.Doc.Blocks[i].ID, e.px(boardPad)
-	scroll := max(e.codeScrollOf(id), r.Right()+pad-e.boardRoom())
+	scroll := max(e.codeScrollOf(id), r.Right()+pad-e.boardRoom(i))
 	e.setCodeScroll(id, min(scroll, r.X-pad))
 }
 

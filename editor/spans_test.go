@@ -110,6 +110,10 @@ func checkSpans(t *testing.T, name, src string) ([]Block, []Span) {
 			md += "\n" // the line feed, which with a carriage return in the span makes "\r\n"
 		}
 		alone := ParseMarkdown(md)
+		if j := itemOf(blocks, k); j >= 0 {
+			// A paragraph of a list item is one only under its item.
+			alone = ParseMarkdown(src[spans[j].Start:spans[j].End] + "\n\n" + md)[1:]
+		}
 		if len(alone) != 1 {
 			t.Errorf("%s: span %d %q reads as %d blocks", name, k, md, len(alone))
 			continue

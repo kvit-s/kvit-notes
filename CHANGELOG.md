@@ -14,9 +14,41 @@ and this project adheres to
   that block's long lines inside the panel, and then reads Unwrap, which goes
   back to one line for each line of the source. The note itself does not
   change, and other blocks stay as they are.
+- A program that uses the editor can have a quote that holds a list, a table,
+  code or another such block drawn as those blocks, inset along the quote's
+  bar (`editor.SetQuotedBlocks`), and can leave wiki links out of what it
+  reads (`editor.SetWikiLinks`). A message box can keep pasted lines together
+  as one paragraph (`KeepPastedLines`), and have typed or pasted text replace
+  the selected blocks (`ReplaceSelectedBlocks`). Each is off until the program
+  sets it, wiki links apart, which are on.
+- A program that uses the editor can have a pasted picture that is not a PNG,
+  such as a JPEG, written as one while its window goes on
+  (`editor.SavePastedPictureInBackground`), and wait for it before a message
+  that names it is sent (`editor.WaitForPictures`).
 
 ### Fixed
 
+- A paragraph with many formatting marks that are never closed no longer
+  freezes the app when a note is opened or typed in.
+- `++`, `==`, `~`, `^` and `$` in ordinary text, as in `C++ and D++`,
+  `a == b`, `~/notes` or prices in dollars, are no longer taken for formatting.
+  An export follows the same rules as the editor, so a page has the formatting
+  the note shows.
+- A web address written without brackets ends where the address does: a full
+  stop, a comma or a closing bracket after it is left out of the link, and
+  brackets that are part of the address stay in it.
+- A paragraph indented under a list item is drawn under the item's text, and
+  stays the item's when the note is saved, exported or edited. It was drawn at
+  the margin like a paragraph outside the list, and the numbers after it
+  started again. Tab puts a paragraph below an item into the item, and
+  Backspace at its start takes it out.
+- Code with a line of more than 10,000 characters opens without a long wait.
+  Such a line is drawn without colours.
+- Pasting a large screenshot into the message box of a program that uses the
+  editor no longer holds the window while the picture is written: a PNG is
+  written as it is, without its author and time notes.
+- Pasting a screenshot taken with Alt+PrintScreen on Windows is faster: making
+  a PNG of a 4K screen takes about 0.18 s, where it took 0.26 s.
 - On Windows, a right click on a file or folder in an open, save or folder
   dialog can no longer end the program because of another program's add-on to
   that menu. Windows loads such add-ons into Kvit Notes, and a memory fault

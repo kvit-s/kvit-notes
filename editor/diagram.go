@@ -478,22 +478,22 @@ func (e *Editor) rowTop(i int) float32 {
 	return 0
 }
 
-// diagramPanel is the read panel of a diagram block whose row starts at
+// diagramPanel is the read panel of diagram block i, whose row starts at
 // top: where a code block's panel is.
-func (e *Editor) diagramPanel(top, height float32) geom.Rect {
-	return geom.NewRect(e.bodyLeft()+e.px(codeInset), top+e.px(diagramRowTop),
-		e.bodyRight()-e.bodyLeft()-e.px(codeInset+contentRight), height)
+func (e *Editor) diagramPanel(i int, top, height float32) geom.Rect {
+	return geom.NewRect(e.rowLeft(i)+e.px(codeInset), top+e.px(diagramRowTop),
+		e.bodyRight()-e.rowLeft(i)-e.px(codeInset+contentRight), height)
 }
 
-// diagramInnerWidth is the width inside a diagram block's panel.
-func (e *Editor) diagramInnerWidth(int) float32 {
-	return e.bodyRight() - e.bodyLeft() - e.px(codeInset+contentRight) - 2*e.px(diagramPadX)
+// diagramInnerWidth is the width inside diagram block i's panel.
+func (e *Editor) diagramInnerWidth(i int) float32 {
+	return e.bodyRight() - e.rowLeft(i) - e.px(codeInset+contentRight) - 2*e.px(diagramPadX)
 }
 
 // sourcePanel is the code panel of diagram block i, whose row starts at top,
 // as codePanel places it.
 func (e *Editor) sourcePanel(i int, top float32) geom.Rect {
-	return geom.NewRect(e.bodyLeft()+e.px(codeInset), top+e.px(codeRowTop), e.bodyRight()-e.bodyLeft()-e.px(codeInset+contentRight),
+	return geom.NewRect(e.rowLeft(i)+e.px(codeInset), top+e.px(codeRowTop), e.bodyRight()-e.rowLeft(i)-e.px(codeInset+contentRight),
 		e.codePanelHeight(i))
 }
 
@@ -583,7 +583,7 @@ func (e *Editor) diagramReadPartsAt(i int, top float32) readParts {
 		_, nh := p.note.Size()
 		y += nh
 	}
-	p.panel = e.diagramPanel(top, y+2*e.px(diagramPadY))
+	p.panel = e.diagramPanel(i, top, y+2*e.px(diagramPadY))
 	inner := geom.NewPoint(p.panel.X+e.px(diagramPadX), p.panel.Y+e.px(diagramPadY))
 	p.window.X, p.window.Y = p.window.X+inner.X, p.window.Y+inner.Y
 	p.noteAt = p.noteAt.Add(inner)

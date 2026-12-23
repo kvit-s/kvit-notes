@@ -53,6 +53,11 @@ type CompactOptions struct {
 	PasteImage func() (stored string, ok bool)
 	// OpenPicture, when set, is asked to show a picture a press landed on.
 	OpenPicture func(path, alt string)
+	// KeepPastedLines and ReplaceSelectedBlocks are the Embedding's: pasted
+	// lines stay one paragraph, and what is typed or pasted replaces the
+	// blocks selected.
+	KeepPastedLines       bool
+	ReplaceSelectedBlocks bool
 }
 
 // Compact is the editor sized like a field.
@@ -81,6 +86,7 @@ type Compact struct {
 	syncing           bool   // SetMarkdown is replacing the document
 	tailPending       bool
 	seenRows          int
+	seen              map[int64]bool // the blocks at the last look at the foot
 	seenTailTakesText bool
 	height            float32 // the height at the last check for growth
 	inside            bool
@@ -88,7 +94,7 @@ type Compact struct {
 
 // NewCompact makes an empty box: one empty paragraph.
 func NewCompact(ui *kvitui.UI, o CompactOptions) *Compact {
-	c := &Compact{maxLines: o.MaximumLines, seenTailTakesText: true}
+	c := &Compact{maxLines: o.MaximumLines, seen: map[int64]bool{}}
 	if c.maxLines <= 0 {
 		c.maxLines = 12
 	}
@@ -98,11 +104,12 @@ func NewCompact(ui *kvitui.UI, o CompactOptions) *Compact {
 	e.Accessibility.Name = o.Placeholder
 	e.LoadImage = o.Pictures.Loader()
 	e.PasteImage = o.PasteImage
-	e.Embed(Embedding{NoGutter: true, Margin: o.Margin, HideImageLine: !o.ShowPictureLine, OpenPicture: o.OpenPicture})
+	e.Embed(Embedding{NoGutter: true, Margin: o.Margin, HideImageLine: !o.ShowPictureLine, OpenPicture: o.OpenPicture,
+		KeepPastedLines: o.KeepPastedLines, ReplaceSelectedBlocks: o.ReplaceSelectedBlocks})
 	e.OnChange = c.changed
 	c.Editor = e
 	c.SetReturnSubmits(!o.EnterMakesBlocks)
-	c.seenRows = len(e.Doc.Blocks)
+	c.sawRows(true)
 	c.last = c.Markdown()
 
 	c.scroll = unison.NewScrollPanel()
@@ -161,8 +168,7 @@ func (c *Compact) SetMarkdown(md string) {
 	c.syncing = true
 	c.Editor.SetDoc(NewDoc(ParseMarkdown(md)))
 	c.addTailParagraph()
-	c.seenRows = len(c.Editor.Doc.Blocks)
-	c.seenTailTakesText = true
+	c.sawRows(true)
 	c.last = c.Markdown()
 	c.syncing = false
 	c.Editor.changed()
@@ -299,7 +305,8 @@ func (c *Compact) noteCaret() {
 // at its foot: an empty paragraph goes under a picture that arrives there,
 // with the caret, and back into a document left with no rows. A picture
 // left at the foot by the reader deleting the paragraph under it gets none,
-// or it could never be deleted.
+// or it could never be deleted: one that arrives is a row more, or a row the
+// document did not have, as when it replaces the blocks selected.
 
 // rowTakesText reports whether the caret can be put in row i: a picture, a
 // video and a divider draw themselves and take no text.
@@ -341,15 +348,16 @@ func (c *Compact) keepSomewhereToType() {
 	if c.syncing {
 		return
 	}
-	rows := len(c.Editor.Doc.Blocks)
+	blocks := c.Editor.Doc.Blocks
+	rows := len(blocks)
 	tailTakesText := rows > 0 && c.rowTakesText(rows-1)
-	wanted := rows == 0 || (!tailTakesText && (rows > c.seenRows || (rows == c.seenRows && c.seenTailTakesText)))
-	c.seenRows, c.seenTailTakesText = rows, tailTakesText
+	wanted := rows == 0 || (!tailTakesText && (rows > c.seenRows || (rows == c.seenRows && c.seenTailTakesText) || !c.seen[blocks[rows-1].ID]))
+	c.sawRows(tailTakesText)
 	if !wanted {
 		return
 	}
 	added := c.addTailParagraph()
-	c.seenRows, c.seenTailTakesText = len(c.Editor.Doc.Blocks), true
+	c.sawRows(true)
 	if added < 0 {
 		return
 	}
@@ -357,6 +365,16 @@ func (c *Compact) keepSomewhereToType() {
 		c.FocusBlock(added, true)
 	} else {
 		c.Editor.changed()
+	}
+}
+
+// sawRows remembers the document's rows for the next look at its foot.
+func (c *Compact) sawRows(tailTakesText bool) {
+	blocks := c.Editor.Doc.Blocks
+	c.seenRows, c.seenTailTakesText = len(blocks), tailTakesText
+	clear(c.seen)
+	for _, b := range blocks {
+		c.seen[b.ID] = true
 	}
 }
 

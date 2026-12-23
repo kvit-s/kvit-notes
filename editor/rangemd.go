@@ -157,7 +157,7 @@ func (d *Doc) markdownOf(r TextRange) string {
 		return ""
 	}
 	var out strings.Builder
-	have, prevList := false, false
+	have, prevList, prevWhole := false, false, false
 	for i := r.StartIndex; i <= r.EndIndex && i < len(d.Blocks); i++ {
 		blk := d.Blocks[i]
 		src := runes(blk.Text)
@@ -172,20 +172,23 @@ func (d *Doc) markdownOf(r TextRange) string {
 			continue
 		}
 		whole := from == 0 && to == len(src)
-		text := BlockMarkdown(blk, ListNumber(d.Blocks, i))
+		text := BlockMarkdown(blk, numberAmong(d.Blocks, i, func(j int) bool { return j > r.StartIndex || j == r.StartIndex && r.StartPos == 0 }))
 		if !whole {
 			text = fragmentOf(blk, src, from, to)
 		}
 		list := whole && blk.Kind.IsList()
 		if have {
-			if prevList && list {
+			switch {
+			case i > 0 && prevWhole && whole && sameQuote(&d.Blocks[i-1], &blk):
+				out.WriteString(Separator(d.Blocks[i-1], blk))
+			case prevList && list:
 				out.WriteString("\n")
-			} else {
+			default:
 				out.WriteString("\n\n")
 			}
 		}
 		out.WriteString(text)
-		have, prevList = true, list
+		have, prevList, prevWhole = true, list, whole
 	}
 	return out.String()
 }

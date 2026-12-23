@@ -113,8 +113,8 @@ func mathPadding(size int) float32 {
 // top: across the code panel's width, from the row's top padding down. The
 // row's own top is given rather than read, because a row's height is worked
 // out before its top is known.
-func (e *Editor) mathColumn(top float32) geom.Rect {
-	left := e.bodyLeft() + e.px(codeInset)
+func (e *Editor) mathColumn(i int, top float32) geom.Rect {
+	left := e.rowLeft(i) + e.px(codeInset)
 	return geom.NewRect(left, top+e.px(mathRowTop), e.bodyRight()-e.px(contentRight)-left, 0)
 }
 
@@ -162,7 +162,7 @@ func (c centred) height() float32 {
 // the source and message of an error.
 func (e *Editor) mathReadLayouts(i int, s mathShown) []centred {
 	t := e.tok()
-	width := e.mathColumn(0).Width
+	width := e.mathColumn(i, 0).Width
 	switch {
 	case s.blank:
 		st := e.chrome(roleStrong, text.Regular, t.TextFaint)
@@ -197,7 +197,7 @@ func (e *Editor) mathReadHeight(i int) float32 {
 // mathSourcePanel is the panel display block i's TeX is edited in, for its
 // row at top.
 func (e *Editor) mathSourcePanel(i int, top float32) geom.Rect {
-	c := e.mathColumn(top)
+	c := e.mathColumn(i, top)
 	c.Height = e.layout(i).height() + 2*e.px(mathSourcePadY)
 	return c
 }
@@ -319,7 +319,7 @@ func snapToDevice(gc *unison.Canvas, p geom.Point) geom.Point {
 
 func (e *Editor) drawMathRead(gc *unison.Canvas, i int) {
 	t := e.tok()
-	c := e.mathColumn(e.tops[i])
+	c := e.mathColumn(i, e.tops[i])
 	h := e.mathReadHeight(i)
 	c.Height = h
 	s := e.mathShow(e.Doc.Blocks[i].Text)

@@ -182,8 +182,9 @@ func (e *Editor) dropExternal(di drag.Info, index int) bool {
 				e.Doc.InsertMarkdownAt(index, "![]("+strings.TrimSpace(text)+")")
 			} else if strings.Contains(text, "\n\n") || PasteOpensAFence(text) {
 				e.Doc.InsertMarkdownAt(index, text)
-			} else if strings.Contains(text, "\n") {
-				e.Doc.InsertPlainTextAt(index, text)
+			} else if e.seams.keepsPastedLines() {
+				text = strings.ReplaceAll(text, "\r\n", "\n")
+				e.Doc.insertBlocksAt(index, flatBlocks(displayLines(text), true))
 			} else {
 				e.Doc.InsertPlainTextAt(index, text)
 			}

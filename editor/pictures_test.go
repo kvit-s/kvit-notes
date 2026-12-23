@@ -2,10 +2,16 @@ package editor
 
 import (
 	"bytes"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"hash/crc32"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -112,5 +118,98 @@ func TestTheLoaderReadsAPictureOnceAndAgainWhenItChanges(t *testing.T) {
 	}
 	if _, err := load("missing.png"); err == nil {
 		t.Error("a missing picture loaded")
+	}
+}
+
+// A pasted PNG is written as it is, since decoding and encoding a screenshot
+// again held the window for up to half a second, but without what it says about
+// itself and without the bytes Windows' clipboard leaves after its end.
+func TestAPastedPNGIsWrittenAsItIs(t *testing.T) {
+	dir := t.TempDir()
+	img := image.NewNRGBA(image.Rect(0, 0, 40, 30))
+	for i := range img.Pix {
+		img.Pix[i] = byte(i * i)
+	}
+	// Stored without compression, so that a PNG encoded again is another file.
+	var b bytes.Buffer
+	if err := (&png.Encoder{CompressionLevel: png.NoCompression}).Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	plain := b.Bytes()
+	chunk := func(name, body string) []byte {
+		out := binary.BigEndian.AppendUint32(nil, uint32(len(body)))
+		out = append(append(out, name...), body...)
+		return binary.BigEndian.AppendUint32(out, crc32.ChecksumIEEE(out[4:]))
+	}
+	headerEnd := 8 + 12 + 13
+	noted := slices.Concat(plain[:headerEnd], chunk("tEXt", "Author\x00Ada Example"), chunk("gAMA", "\x00\x00\xb1\x8f"), plain[headerEnd:], make([]byte, 7))
+	want := slices.Concat(plain[:headerEnd], chunk("gAMA", "\x00\x00\xb1\x8f"), plain[headerEnd:])
+	store := func(data []byte) ([]byte, error) {
+		name, err := StorePicture(dir, "assets", "message", data, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		return os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
+	}
+	if got, err := store(noted); err != nil || !bytes.Equal(got, want) {
+		t.Errorf("a PNG with an author's name and bytes after its end was written as %d bytes, want %d (%v)", len(got), len(want), err)
+	} else if back, err := png.Decode(bytes.NewReader(got)); err != nil || !bytes.Equal(back.(*image.NRGBA).Pix, img.Pix) {
+		t.Errorf("the picture written is not the one pasted (%v)", err)
+	}
+	damaged := bytes.Clone(plain)
+	damaged[len(damaged)/2] ^= 1
+	for name, data := range map[string][]byte{"damaged": damaged, "cut short": plain[:len(plain)-20], "without its end": plain[:len(plain)-12]} {
+		if _, ok := plainPNG(data); ok {
+			t.Errorf("a PNG %s was taken as whole", name)
+		}
+	}
+	if _, err := store(damaged); err == nil {
+		t.Error("a damaged PNG was stored")
+	}
+	// Another format is still written as a PNG.
+	b.Reset()
+	if err := jpeg.Encode(&b, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store(b.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c, err := png.DecodeConfig(bytes.NewReader(got)); err != nil || c.Width != 40 || c.Height != 30 {
+		t.Errorf("a JPEG was stored as %dx%d (%v)", c.Width, c.Height, err)
+	}
+}
+
+// BenchmarkStoreScreenshot is what pasting a screenshot of a whole screen holds
+// the window for.
+func BenchmarkStoreScreenshot(b *testing.B) {
+	for _, size := range []image.Point{{X: 1280, Y: 720}, {X: 3840, Y: 2160}} {
+		img := image.NewNRGBA(image.Rectangle{Max: size})
+		for i := range img.Pix {
+			img.Pix[i] = 0xff
+			if i/4%size.X > size.X/2 && i%4 != 3 {
+				img.Pix[i] = byte(i / 640 * (i%4 + 1))
+			}
+		}
+		var asPNG, asJPEG bytes.Buffer
+		if err := errors.Join(png.Encode(&asPNG, img), jpeg.Encode(&asJPEG, img, nil)); err != nil {
+			b.Fatal(err)
+		}
+		for _, f := range []struct {
+			name string
+			data []byte
+		}{{"png", asPNG.Bytes()}, {"jpeg", asJPEG.Bytes()}} {
+			if f.name == "jpeg" && size.X > 1280 {
+				continue // seconds a time
+			}
+			b.Run(fmt.Sprintf("%dx%d/%s", size.X, size.Y, f.name), func(b *testing.B) {
+				dir := b.TempDir()
+				for b.Loop() {
+					if _, err := StorePicture(dir, "assets", "shot", f.data, time.Now()); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		}
 	}
 }

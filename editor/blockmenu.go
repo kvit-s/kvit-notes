@@ -345,7 +345,7 @@ func (e *Editor) openTextMenu(at geom.Rect) {
 		{Text: "Copy", Disabled: !has, OnSelect: func() { e.copyText(e.copiedSelection()) }},
 		{Text: "Paste", Disabled: d.ReadOnly || !unison.ClipboardHasText(), OnSelect: act(e.pasteClipboard)},
 		{Text: "Paste as plain text", Disabled: d.ReadOnly || !unison.ClipboardHasText(), OnSelect: act(func() {
-			d.Paste(strings.ReplaceAll(unison.ClipboardGetText(), "\r\n", "\n"), true)
+			e.pastePlain()
 		})},
 		{Separator: true},
 		{Text: "Formatting", Items: []kvitui.MenuItem{

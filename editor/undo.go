@@ -123,6 +123,8 @@ type undoHistory struct {
 	// open is the Edit that is running, the innermost when one is run by
 	// another.
 	open *openStep
+	// one is set while asOne runs: an Edit inside it is part of its step.
+	one bool
 }
 
 // openStep is an Edit while it runs. The note it began with is the history's
@@ -200,6 +202,10 @@ func (d *Doc) Edit(kind string, fn func()) {
 	if d.ReadOnly {
 		return
 	}
+	if d.history.one {
+		fn()
+		return
+	}
 	now := d.Now()
 	h := &d.history
 	merges := false
@@ -218,6 +224,9 @@ func (d *Doc) Edit(kind string, fn func()) {
 	h.open = open
 	defer func() { h.open = outer }()
 	fn()
+	if !merges {
+		d.settleBlocks()
+	}
 	h.open = outer
 	d.Dirty = true
 	after := carets{d.Caret, d.Anchor}
@@ -231,6 +240,17 @@ func (d *Doc) Edit(kind string, fn func()) {
 		return
 	}
 	h.add(undoEntry{before: before, after: after, kind: kind, block: d.Caret.Block, at: now, chars: 1}, *open, d.Blocks)
+}
+
+// asOne runs fn, and every Edit it makes, as one undoable step. fn must not
+// undo or redo.
+func (d *Doc) asOne(kind string, fn func()) {
+	d.Edit(kind, func() {
+		outer := d.history.one
+		d.history.one = true
+		defer func() { d.history.one = outer }()
+		fn()
+	})
 }
 
 // Seal ends typing merge, so the next keystroke starts a new undo step
@@ -249,6 +269,7 @@ func (d *Doc) Commit(kind string, before DocState) {
 	if d.ReadOnly {
 		return
 	}
+	d.settleBlocks()
 	d.history.start(before.Blocks)
 	d.history.add(undoEntry{before: carets{before.Caret, before.Anchor}, after: carets{d.Caret, d.Anchor}, kind: kind, at: d.Now()},
 		openStep{apart: true, before: before.Blocks}, d.Blocks)
