@@ -173,10 +173,17 @@ type Editor struct {
 	gifMark     *kvitui.Chip
 	grids       map[int64]cachedGrid
 	// codeScroll is each code block's horizontal scroll offset by block id:
-	// long lines do not wrap, so the text scrolls under its panel past the
-	// viewport. codeDrag is a press on a code scrollbar, until let go.
+	// long lines do not wrap unless the person wraps them, so the text scrolls
+	// under its panel past the viewport. codeDrag is a press on a code
+	// scrollbar, until let go.
 	codeScroll map[int64]float32
 	codeDrag   *codeDragState
+	// codeWrap are the code blocks whose long lines are wrapped, by block id.
+	// OnCodeWrap, when set, is told when the person presses a block's Wrap or
+	// Unwrap, after the editor is laid out again; SetCodeWrapped does not run
+	// it (codewrap.go).
+	codeWrap   map[int64]*wrappedCode
+	OnCodeWrap func(id int64, wrapped bool)
 	// DiagramMath, when set, typesets the $$…$$ labels of Mermaid diagrams
 	// (diagram.go); without it they are drawn as their source.
 	DiagramMath DiagramMath
@@ -247,7 +254,7 @@ type cachedLayout struct {
 func New(ui *kvitui.UI, doc *Doc) *Editor {
 	e := &Editor{ui: ui, Doc: doc, Placeholder: "Type something…", layouts: map[int64]cachedLayout{},
 		blockSel: map[int64]bool{}, pictures: map[string]picture{}, grids: map[int64]cachedGrid{}, tableHold: map[int64]bool{}, tocHover: -1, queryHover: -1,
-		codeScroll: map[int64]float32{}, boardScroll: map[int64]float32{}, gapArmed: -1, gapHover: -1, dropIndex: -1, boardHoverCol: -1, boardHoverIdx: -1}
+		codeScroll: map[int64]float32{}, codeWrap: map[int64]*wrappedCode{}, boardScroll: map[int64]float32{}, gapArmed: -1, gapHover: -1, dropIndex: -1, boardHoverCol: -1, boardHoverIdx: -1}
 	e.Self = e
 	// Ctrl+E is inline code here. kvit-ui sends that key to a window's
 	// search field unless the control with the keyboard keeps it.
@@ -291,6 +298,7 @@ func (e *Editor) SetDoc(doc *Doc) {
 	clear(e.grids)
 	clear(e.diagrams)
 	clear(e.codeScroll)
+	clear(e.codeWrap)
 	clear(e.boardScroll)
 	e.changed()
 }
@@ -608,7 +616,12 @@ func (e *Editor) layout(i int) *blockLayout {
 	d := e.Doc
 	b := &d.Blocks[i]
 	key := layoutKey{text: b.Text, attrs: b.Attrs, lang: b.Lang, kind: b.Kind, checked: b.Checked, width: e.textWidth(b), caret: -1,
-		generation: e.generation, marks: marksKey(e.marks[b.ID])}
+		generation: e.generation, marks: marksKey(e.marks[b.ID]), noWrap: e.codeNoWrap(b)}
+	if e.wrapsCode(b) {
+		// A wrapped code block fills its panel, which can be wider than the
+		// text column.
+		key.width = e.wideCodeViewport(i)
+	}
 	// The markers around a caret are there to be edited. A document drawn
 	// read-only keeps them hidden: the first press of a sweep would otherwise
 	// show them and move the words along the line under the pointer.
@@ -627,7 +640,7 @@ func (e *Editor) layout(i int) *blockLayout {
 		return c.layout
 	}
 	caret := key.caret
-	l := e.layOut(b, key.width, caret, key.selA, key.selB)
+	l := e.layOut(b, key.width, key.noWrap, caret, key.selA, key.selB)
 	e.layouts[b.ID] = cachedLayout{key, l}
 	return l
 }

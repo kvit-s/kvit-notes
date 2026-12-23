@@ -63,6 +63,10 @@ $$x^2$$
 	".kvit/backups/Everything.md/20260101-090000.md": "# Everything, in January\n",
 }
 
+// longCodeNote is a note of two code blocks whose lines are longer than their
+// panels, which gives each of them Wrap.
+var longCodeNote = notes{"Code.md": strings.Repeat("```text\n"+strings.Repeat("one long line ", 30)+"\n```\n\n", 2)}
+
 // ruleScreen is one screen of the vault window, and how a person comes to it.
 type ruleScreen struct {
 	name string
@@ -260,6 +264,19 @@ var ruleScreens = []ruleScreen{
 	{name: "the formatting bar", open: func(s *session) {
 		s.do(func() { s.w.Editor.RequestFocus(); s.w.Editor.FocusBlock(0, 0) })
 		s.screen.KeyPress(unison.KeyEnd, mod.Shift)
+	}},
+	{name: "code blocks with a long line, one of them wrapped", notes: longCodeNote, open: func(s *session) {
+		s.do(func() { s.w.openNote(s.w.Vault.Find("Code.md")) })
+		var p geom.Point
+		s.do(func() { p = s.screen.PanelPoint(s.w.Editor, s.w.Editor.PartRect(1, "wrap").Center()) })
+		s.screen.Click(p)
+		s.do(func() {
+			e := s.w.Editor
+			if e.PartRect(0, "wrap").Empty() || !e.CodeWrapped(e.Doc.Blocks[1].ID) || e.Doc.Dirty {
+				s.t.Errorf("the first block's Wrap is at %v, the second is wrapped: %v, the note is changed: %v",
+					e.PartRect(0, "wrap"), e.CodeWrapped(e.Doc.Blocks[1].ID), e.Doc.Dirty)
+			}
+		})
 	}},
 
 	{name: "the notice of unsaved changes recovered", notes: notes{"A.md": "Text\n", ".kvit/recovery/A.md": "Newer text\n"}},

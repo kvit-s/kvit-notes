@@ -229,7 +229,7 @@ func (e *Editor) drawRow(gc *unison.Canvas, i int) {
 		st.Color = colour(t.TextDisabled)
 		e.ui.Fonts.Layout([]text.Span{{Text: e.Placeholder, Style: st}}, text.Options{Pitch: l.pitch}).Draw(gc, o.X, o.Y)
 	}
-	if e.codeNoWrap(b) {
+	if e.isCodeText(b) {
 		e.drawCodeText(gc, i, l, o)
 		e.drawCodeScroll(gc, i)
 		e.drawCodeHint(gc, i)
@@ -240,7 +240,7 @@ func (e *Editor) drawRow(gc *unison.Canvas, i int) {
 	e.drawDropCap(gc, i)
 }
 
-// drawCodeText draws a code block's unwrapped text clipped to its viewport.
+// drawCodeText draws a code block's text clipped to its viewport.
 func (e *Editor) drawCodeText(gc *unison.Canvas, i int, l *blockLayout, o geom.Point) {
 	view := e.codeViewportRect(i)
 	gc.Save()
@@ -364,7 +364,7 @@ func (e *Editor) codePanel(i int) geom.Rect {
 }
 
 // codeStrips are the heights of a code panel's header, which holds the
-// language and Copy, and of its footer, which holds the hint and the
+// language, Wrap and Copy, and of its footer, which holds the hint and the
 // scrollbar. A printed panel has none of them, so both are only the room
 // that keeps the code as far from the panel's top and bottom as from its
 // side.
@@ -549,6 +549,7 @@ func (e *Editor) drawCodePanel(gc *unison.Canvas, i int) {
 		w, _ := cp.Size()
 		cp.Draw(gc, btn.Right()-e.px(codeCopyPad)-w, y)
 	}
+	e.drawWrapButton(gc, i)
 }
 
 // drawCodeHint names the key that leaves a code block in its footer, while
@@ -596,6 +597,7 @@ const (
 	partTableAddRow // the + Row button under a live table
 	partTableAddCol // the + Column button under a live table
 	partCodeBar     // a code block's horizontal scrollbar
+	partCodeWrap    // a code block's Wrap control
 	partLanguage    // a code block's language, which opens the language menu
 	partQueryRow    // a query block's row or card
 )

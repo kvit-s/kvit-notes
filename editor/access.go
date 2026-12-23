@@ -106,6 +106,14 @@ func (e *Editor) describeBlock(b *unison.AccessibilityBuilder, i int) accessibil
 		}
 	}
 	e.describeDiagramParts(b, id, i)
+	if r, ok := e.wrapButton(i); ok {
+		b.AddVirtualChildOf(id, partKey{blk.ID, partCodeWrap}, func(n *accessibility.Node) {
+			n.Role = role.Button
+			_, n.Name = e.wrapWord(i)
+			n.Bounds = r
+			n.Actions = n.Actions.With(accessibility.Press)
+		})
+	}
 	if blk.Kind == Code && !e.diagramReads(i) {
 		r := e.copyButton(i)
 		b.AddVirtualChildOf(id, partKey{blk.ID, partCopy}, func(n *accessibility.Node) {
@@ -340,6 +348,8 @@ func (e *Editor) PerformAccessibilityAction(req accessibility.ActionRequest) boo
 			e.clickHandle(pk.block, 0)
 		case partCopy:
 			e.copyCode(i)
+		case partCodeWrap:
+			e.toggleCodeWrap(i)
 		case partTableAddRow:
 			if !d.ReadOnly {
 				if t := ParseTable(d.Blocks[i].Text); t.Valid {

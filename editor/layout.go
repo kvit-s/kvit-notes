@@ -38,6 +38,7 @@ type layoutKey struct {
 	selA, selB int    // the selection inside the block, in source offsets
 	generation int    // bumped when the theme or typography changes
 	marks      string // the find bar's matches in the block (marksKey)
+	noWrap     bool   // a line for each line of the source (codeNoWrap)
 
 	// fill is the width a table's grid spans when its room is wider
 	// (wideblocks.go).
@@ -162,9 +163,10 @@ func withSelection(e *Editor, st text.Style, f runeFlags) text.Style {
 }
 
 // layOut lays a block's text out at a width for the given caret and
-// selection. caret is -1 when the block does not hold the caret, and
-// selA == selB when nothing in it is selected.
-func (e *Editor) layOut(b *Block, width float32, caret, selA, selB int) *blockLayout {
+// selection. With noWrap its lines run past the width. caret is -1 when the
+// block does not hold the caret, and selA == selB when nothing in it is
+// selected.
+func (e *Editor) layOut(b *Block, width float32, noWrap bool, caret, selA, selB int) *blockLayout {
 	src := []rune(b.Text)
 	var spans []span
 	if b.Kind.HasInline() {
@@ -222,9 +224,9 @@ func (e *Editor) layOut(b *Block, width float32, caret, selA, selB int) *blockLa
 	runs := e.runs(proj, fl, base)
 	pitch := e.pitch(base)
 	opt := text.Options{MaxWidth: width, Pitch: pitch, KeepTrailingSpace: true}
-	if e.codeNoWrap(b) {
-		// Code blocks scroll horizontally rather than wrap: line breaks in
-		// the source still start new lines, but a long line runs past the
+	if noWrap {
+		// Code blocks scroll horizontally until they are wrapped: line breaks
+		// in the source still start new lines, but a long line runs past the
 		// panel under a clip.
 		opt.MaxWidth = 0
 	}

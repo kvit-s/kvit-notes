@@ -11,6 +11,8 @@ package editor
 //   - where the caret is or was, where the selection is or was, and where the
 //     find bar's matches have changed, since each changes how a block is laid
 //     out;
+//   - in a code block whose long lines have been wrapped or unwrapped
+//     (codewrap.go);
 //   - in a block drawn from something besides its own text (keepsHeight): a
 //     picture, a diagram, a task board, a query's results, a table of contents.
 //
@@ -61,8 +63,18 @@ type measuredRows struct {
 	blocks    []Block
 	keeps     []bool
 	contained bool // a container was drawn between the rows
-	// marked are the blocks whose matches SetMarks has changed since.
-	marked map[int64]bool
+	// changed are the blocks to measure again though they are the same: those
+	// whose matches SetMarks has changed since, and the code blocks wrapped or
+	// unwrapped since.
+	changed map[int64]bool
+}
+
+// remeasure has the next measure work out block id's height again.
+func (r *measuredRows) remeasure(id int64) {
+	if r.changed == nil {
+		r.changed = map[int64]bool{}
+	}
+	r.changed[id] = true
 }
 
 // keepsHeight reports whether a block's row keeps its height while the block,
@@ -107,7 +119,7 @@ func (e *Editor) measure() {
 	for i := range d.Blocks {
 		b := &d.Blocks[i]
 		apart := i != caret && (i < selFrom || i > selTo) && !e.rowInUse(b.ID)
-		if apart && r.keeps[i] && *b == r.blocks[i] && !r.marked[b.ID] {
+		if apart && r.keeps[i] && *b == r.blocks[i] && !r.changed[b.ID] {
 			continue
 		}
 		h := e.rowHeight(i)
@@ -124,7 +136,7 @@ func (e *Editor) measure() {
 	}
 	r.contained = space != nil
 	e.tops, r.known = e.stackRows(tops, from, space), true
-	r.marked = nil
+	r.changed = nil
 
 	e.pruneDiagrams()
 	if gone {

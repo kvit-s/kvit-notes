@@ -30,7 +30,8 @@ func (e *Editor) TextPoint(i, off int) geom.Point {
 func (e *Editor) CaretRect() (geom.Rect, bool) { return e.caretRect() }
 
 // PartRect is one of block i's controls in the editor's coordinates: the
-// gutter's "menu" and "handle" (shown while the pointer is on the row), a to-do's "check" box, a code block's "copy" button, and a
+// gutter's "menu" and "handle" (shown while the pointer is on the row), a to-do's "check" box, a code block's "copy" button and
+// its "wrap" control (empty when the block has none), and a
 // card's "load" button and "open" title, and a table's "cell" (or
 // "cell:<row>:<col>" for another data cell), "header" (or "header:<col>"
 // for another header column), "grip", and "addrow"/"addcol" (the + Row /
@@ -46,6 +47,9 @@ func (e *Editor) PartRect(i int, part string) geom.Rect {
 		return e.checkBox(i)
 	case "copy":
 		return e.copyButton(i)
+	case "wrap":
+		r, _ := e.wrapButton(i)
+		return r
 	case "language":
 		return e.languageButton(i)
 	case "load", "open":

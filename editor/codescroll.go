@@ -3,7 +3,8 @@ package editor
 // Horizontal scrolling for code blocks: long lines do not wrap, the panel
 // clips them, and the text scrolls under a fixed gutter and a scrollbar at
 // the panel's bottom. The caret follows along a long line, and the wheel and
-// the scrollbar move it.
+// the scrollbar move it. A block the person has wrapped (codewrap.go) does
+// not scroll.
 //
 // The text layer wraps at MaxWidth and never wraps at 0 (text.Options), so
 // a code block is laid out with no width. Its viewport is textWidth, the
@@ -41,13 +42,16 @@ type codeDragState struct {
 }
 
 // codeNoWrap reports whether a block's text is laid out without wrapping:
-// code and raw source in its panel. Printing wraps again, so a PDF holds
-// every line.
+// code and raw source in its panel, unless its lines have been wrapped
+// (codewrap.go). Printing wraps again, so a PDF holds every line.
 func (e *Editor) codeNoWrap(b *Block) bool {
-	if e.Printing {
-		return false
-	}
-	return b.Kind == Code || b.Kind == Raw
+	return e.isCodeText(b) && !e.wrapsCode(b)
+}
+
+// isCodeText reports whether a block is code or raw source on screen, whose
+// text its panel clips, wrapped or not.
+func (e *Editor) isCodeText(b *Block) bool {
+	return !e.Printing && (b.Kind == Code || b.Kind == Raw)
 }
 
 // codeViewport is the visible width of block i's code text, or of a
@@ -71,12 +75,11 @@ func (e *Editor) codeContent(i int) float32 {
 	if g, ok := e.tableScrolls(i); ok {
 		return g.width()
 	}
-	w, _ := e.layout(i).text.Size()
-	return w
+	return e.unwrappedWidth(i)
 }
 
-// scrollsAcross reports whether block i can scroll sideways: code, or a
-// table or a board wider than its room.
+// scrollsAcross reports whether block i can scroll sideways: code that is not
+// wrapped, or a table or a board wider than its room.
 func (e *Editor) scrollsAcross(i int) bool {
 	if i < 0 || i >= len(e.Doc.Blocks) {
 		return false

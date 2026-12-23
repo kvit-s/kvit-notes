@@ -1,7 +1,7 @@
 package editor
 
 // The pointer: placing the caret and selecting text, the gutter's controls,
-// a to-do's check box and a code block's Copy button, and dragging a block
+// a to-do's check box and a code block's Wrap and Copy, and dragging a block
 // by its handle.
 
 import (
@@ -148,7 +148,7 @@ func (e *Editor) mouseDown(where geom.Point, button, clickCount int, mods mod.Mo
 		e.diagramClick(i, part, where, clickCount)
 		return true
 	}
-	if i, part := e.partAt(where); part != partNone && !(d.ReadOnly && part != partHandle && part != partMenu && part != partCopy && part != partTocEntry && part != partEmbedOpen && part != partQueryRow && part != partCodeBar) {
+	if i, part := e.partAt(where); part != partNone && !(d.ReadOnly && part != partHandle && part != partMenu && part != partCopy && part != partTocEntry && part != partEmbedOpen && part != partQueryRow && part != partCodeBar && part != partCodeWrap) {
 		b := &d.Blocks[i]
 		switch part {
 		case partMenu:
@@ -171,6 +171,8 @@ func (e *Editor) mouseDown(where geom.Point, button, clickCount int, mods mod.Mo
 			d.ToggleTodo(b.ID)
 		case partCopy:
 			e.copyCode(i)
+		case partCodeWrap:
+			e.toggleCodeWrap(i)
 		case partFold:
 			d.Edit("fold", func() { b.Checked = !b.Checked })
 		case partCalloutType:
@@ -563,7 +565,7 @@ func (e *Editor) rowAt(where geom.Point) int {
 }
 
 // partAt is the control of a row under a point: one of the hovered row's
-// gutter controls, a to-do's check box or a code block's Copy button.
+// gutter controls, a to-do's check box or a code block's Wrap or Copy.
 func (e *Editor) partAt(where geom.Point) (int, gutterPart) {
 	if e.drag != nil && e.drag.active {
 		return -1, partNone
@@ -588,6 +590,8 @@ func (e *Editor) partAt(where geom.Point) (int, gutterPart) {
 		return i, partCheck
 	case b.Kind == Code && !e.boardShows(i) && where.In(e.copyButton(i)):
 		return i, partCopy
+	case e.wrapButtonAt(i, where):
+		return i, partCodeWrap
 	case b.Kind == Code && !e.tocShows(i) && !e.boardShows(i) && where.In(e.languageButton(i)):
 		return i, partLanguage
 	case (b.Kind == Code || b.Kind == Raw || b.Kind == Table) && e.codeBarAt(i, where):

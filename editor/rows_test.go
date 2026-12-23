@@ -314,6 +314,18 @@ func TestRowsAfterEachChangeAroundTheBlocksAreWhereAFullMeasurePutsThem(t *testi
 		r.e.Refresh()
 	})
 	add("no matches", func(r *rowsEditor) { r.e.SetMarks(nil); r.e.Refresh() })
+	add("a code block with a long line", func(r *rowsEditor) {
+		r.e.Doc.Blocks[r.first(Code, "go")].Text += "\n// " + wrapSentence
+		r.e.Refresh()
+	})
+	wrapped := func(r *rowsEditor, on bool) { r.e.SetCodeWrapped(r.e.Doc.Blocks[r.first(Code, "go")].ID, on) }
+	add("a code block wrapped", func(r *rowsEditor) { wrapped(r, true) })
+	add("a longer line in a wrapped code block", func(r *rowsEditor) {
+		r.e.Doc.Blocks[r.first(Code, "go")].Text += " " + wrapSentence
+		r.e.Refresh()
+	})
+	add("a code block unwrapped", func(r *rowsEditor) { wrapped(r, false) })
+	add("a code block wrapped again", func(r *rowsEditor) { wrapped(r, true) })
 	add("code line numbers", func(r *rowsEditor) { r.e.LineNumbers = true; r.e.Refresh() })
 	add("equation numbers", func(r *rowsEditor) { r.e.EquationNumbers = true; r.e.Refresh() })
 	add("a centred column", func(r *rowsEditor) { r.e.Centered = true; r.e.Refresh() })
@@ -365,6 +377,8 @@ func TestRowsAfterEachChangeAroundTheBlocksAreWhereAFullMeasurePutsThem(t *testi
 		r.e.Refresh()
 	})
 	add("a text width", func(r *rowsEditor) { r.e.Embed(Embedding{TextWidth: 300, ScrollTables: true}) })
+	add("a code block unwrapped, in a text width", func(r *rowsEditor) { wrapped(r, false) })
+	add("a code block wrapped, in a text width", func(r *rowsEditor) { wrapped(r, true) })
 	add("a read-only look", func(r *rowsEditor) {
 		r.e.Embed(Embedding{ReadOnlyLook: true, HideImageLine: true})
 		r.e.Doc.ReadOnly = true

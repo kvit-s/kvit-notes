@@ -291,15 +291,19 @@ in turn:
   the list).
 - **Code**: click "plain text ▾" at the top left of the code panel, choose
   **Go**, click into the panel, type `func main() { return }`, then
-  Ctrl+Enter.
+  Ctrl+Enter. In a code block with a line longer than its panel, press
+  **Wrap** left of **Copy**, then press the same place again.
 - **Table**: Enter takes a 3 by 3 grid; click a cell, type, then
   Ctrl+Enter.
 - **Callout**: type a line, then Enter.
 
 *Expect:* "QA test" appears at the top of the note list. `# ` turns the
 line into a heading as it is typed. The `/` menu filters as letters follow
-the slash. The Go code is coloured by syntax. The table is a 3 by 3 grid
-whose cells take typing. The callout is a tinted panel with a symbol.
+the slash. The Go code is coloured by syntax. Wrap wraps the long line inside
+the panel, takes the scrollbar away and reads "Unwrap"; the second press
+brings both back, and neither makes the status line say "Unsaved". The table
+is a 3 by 3 grid whose cells take typing. The callout is a tinted panel with
+a symbol.
 Ctrl+Enter leaves the code block and the table for a new paragraph under
 them. While typing, the status line says "Unsaved", and about 2 seconds
 after typing stops, "Saved · just now"; `QA test.md` is in the notes

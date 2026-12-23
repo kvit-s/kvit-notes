@@ -46,12 +46,13 @@ func (e *Editor) wideWidth(b *Block) float32 {
 // text in it, rather than as a table of contents, a board, a query's results
 // or a diagram.
 func (e *Editor) codeTextShows(i int) bool {
-	return e.codeNoWrap(&e.Doc.Blocks[i]) && !e.tocShows(i) && !e.boardShows(i) && !e.queryShows(i) && !e.diagramReads(i)
+	return e.isCodeText(&e.Doc.Blocks[i]) && !e.tocShows(i) && !e.boardShows(i) && !e.queryShows(i) && !e.diagramReads(i)
 }
 
 // wideCodeViewport is the width block i's code text is shown in: the width
 // other blocks wrap at, or under a TextWidth as wide as its longest line,
-// from that width up to the most the block may take.
+// from that width up to the most the block may take. It is the same while the
+// block is wrapped, and is then the width its lines wrap at.
 func (e *Editor) wideCodeViewport(i int) float32 {
 	b := &e.Doc.Blocks[i]
 	narrow := e.textWidth(b)

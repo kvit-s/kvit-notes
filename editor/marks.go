@@ -36,12 +36,9 @@ func (e *Editor) SetMarks(marks []Mark) {
 		if e.marks == nil {
 			e.marks = map[int64][]Mark{}
 		}
-		if e.rows.marked == nil {
-			e.rows.marked = map[int64]bool{}
-		}
 		for id := range changed {
 			delete(e.marks, id)
-			e.rows.marked[id] = true
+			e.rows.remeasure(id)
 		}
 		for _, m := range marks {
 			if changed[m.Block] {

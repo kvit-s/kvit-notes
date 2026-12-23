@@ -8,8 +8,18 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- A code block with a line longer than its panel has Wrap beside Copy. It wraps
+  that block's long lines inside the panel, and then reads Unwrap, which goes
+  back to one line for each line of the source. The note itself does not
+  change, and other blocks stay as they are.
+
 ### Fixed
 
+- Long lines of code indented with tabs wrap inside their panel in a PDF. They
+  ran past it, and with two or more tabs their ends were cut off at the edge
+  of the page.
 - Typing in a long note is much faster, which shows most with a dictation
   tool that sends a whole sentence of keys at once. In a note of 1,000 KB each
   character took about 140 ms, and now takes about 1 ms, with the outline shown
