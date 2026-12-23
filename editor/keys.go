@@ -484,7 +484,7 @@ func (e *Editor) moveKey(key unison.KeyCode, ctrl, shift bool) bool {
 	i := d.Index(b.ID)
 	l := e.layout(i)
 	disp := l.drawn(d.Caret.Off)
-	r := runes(b.Text)
+	r := l.proj.Src // the block's text
 	off := d.Caret.Off
 	newPos := d.Caret
 	vertical := key == unison.KeyUp || key == unison.KeyDown

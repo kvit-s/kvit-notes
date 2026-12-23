@@ -388,8 +388,13 @@ func (f *finder) read() {
 			continue
 		}
 		s.matches = pattern.Scan(s.Text())
+		if len(s.matches) == 0 {
+			continue
+		}
+		at := s.ToMarkdown()
+		s.places = make([]textRange, 0, len(s.matches))
 		for _, m := range s.matches {
-			s.places = append(s.places, textRange{s.MarkdownPos(m.Start), s.MarkdownPos(m.Start + m.Length)})
+			s.places = append(s.places, textRange{at(m.Start), at(m.Start + m.Length)})
 		}
 	}
 }
@@ -417,8 +422,10 @@ func (f *finder) gather() {
 }
 
 // recompute searches the note again; fresh picks the match at or after
-// the caret as the current one, as a new query or option does. The armed
-// in-selection domain is resolved first, so edits that move blocks keep it.
+// the caret as the current one and scrolls to it, as a new query or option
+// does. Without it the note was edited, and the view stays where that was. The
+// armed in-selection domain is resolved first, so edits that move blocks keep
+// it.
 func (f *finder) recompute(fresh bool) {
 	d := f.w.Editor.Doc
 	f.read()
@@ -436,6 +443,9 @@ func (f *finder) recompute(fresh bool) {
 		f.current = search.Nearest(f.matches, block, pos)
 	}
 	f.show()
+	if fresh {
+		f.reveal()
+	}
 }
 
 // show draws the matches and says how many there are.
@@ -456,6 +466,10 @@ func (f *finder) show() {
 		f.count.Text, f.count.Ink = fmt.Sprintf("%d of %d", f.current+1, len(f.matches)), kvitui.InkTextSecondary
 	}
 	f.count.MarkForLayoutAndRedraw()
+}
+
+// reveal scrolls the note to the current match.
+func (f *finder) reveal() {
 	if f.current >= 0 {
 		m := f.marks[f.current]
 		f.w.Editor.RevealBlockRange(m.Block, m.Start)
@@ -470,6 +484,7 @@ func (f *finder) step(by int) {
 		f.current = search.Previous(f.current, len(f.matches))
 	}
 	f.show()
+	f.reveal()
 }
 
 // replaceOne replaces the current match and moves to the one after it.

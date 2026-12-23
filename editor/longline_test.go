@@ -3,6 +3,8 @@ package editor
 import (
 	"strings"
 	"testing"
+
+	"github.com/kvit-s/kvit-notes/highlight"
 )
 
 // TestLongCodeLinesAreNotColoured checks that a line of code past
@@ -14,8 +16,9 @@ func TestLongCodeLinesAreNotColoured(t *testing.T) {
 	long := "[" + strings.Repeat(piece, maxColouredLine/len(piece)+1) + "]"
 	atLimit := long[:maxColouredLine]
 	coloured := func(code string) []bool {
-		disp := []rune(code)
-		fl := syntaxFlags("json", code, disp, make([]runeFlags, len(disp)))
+		src := []rune(code)
+		fl := make([]runeFlags, len(src))
+		addSyntax(fl, code, src, highlight.Highlight("json", code))
 		var out []bool
 		at := 0
 		for _, line := range strings.Split(code, "\n") {

@@ -264,13 +264,18 @@ func (b Block) Text() string {
 // MarkdownPos maps an offset in the display text to the Markdown, to put
 // the caret at a match in the note or at a search result. The answer is kept
 // inside the Markdown.
-func (b Block) MarkdownPos(display int) int {
+func (b Block) MarkdownPos(display int) int { return b.ToMarkdown()(display) }
+
+// ToMarkdown answers a function that maps offsets as MarkdownPos does. It
+// reads the Markdown once, however many offsets are then mapped, which a long
+// block with thousands of matches needs.
+func (b Block) ToMarkdown() func(display int) int {
 	n := utf8.RuneCountInString(b.Markdown)
-	d := max(0, display)
 	if b.Verbatim {
-		return min(d, n)
+		return func(display int) int { return min(max(0, display), n) }
 	}
-	return max(0, min(layoutOf(b.Markdown, b.Spans).toMarkdown(d), n))
+	l := layoutOf(b.Markdown, b.Spans)
+	return func(display int) int { return max(0, min(l.toMarkdown(max(0, display)), n)) }
 }
 
 // DisplayPos maps an offset in the Markdown to the display text: the caret

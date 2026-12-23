@@ -14,8 +14,8 @@ github.com/klauspost/cpuid/v2 v2.4.2 h1:xRw7IZEsAgVCp6trS/DgWbTAqpixhmywgVgBjYGg
 github.com/klauspost/cpuid/v2 v2.4.2/go.mod h1:19jmZ9mjzoF//ddRSUsv0zfBTJWh3QJh9FNxZTMrGxU=
 github.com/kvit-s/canvas v0.3.2-kvit.3 h1:dw34LsQsUhmOh8DVYpHtiEcaN4k40nkPJ8pIDaiQG3k=
 github.com/kvit-s/canvas v0.3.2-kvit.3/go.mod h1:X7qplRGiM8psD3JGl/YNoCLLpQ6LWV/t/2PAW3UBIwQ=
-github.com/kvit-s/kvit-ui v0.0.0-20261223184805-cd741ad46764 h1:OSDmjxzlwjAJWIApiATUlzbtraRzRze6IKVLBbvfqdc=
-github.com/kvit-s/kvit-ui v0.0.0-20261223184805-cd741ad46764/go.mod h1:m+fdYoXC5TOHNly20inycvR/FmhedW/kj+F6DlKAqq4=
+github.com/kvit-s/kvit-ui v0.0.0-20261223192327-8bd554f63b6b h1:00rLphqOsPM7Kc9soF4QGzho7KPy3DTNekULh6KoouI=
+github.com/kvit-s/kvit-ui v0.0.0-20261223192327-8bd554f63b6b/go.mod h1:m+fdYoXC5TOHNly20inycvR/FmhedW/kj+F6DlKAqq4=
 github.com/richardwilkes/toolbox/v2 v2.22.0 h1:WuD1qeID26rFA0BlK3ZQS3nMeIFTjCDlKLWd1/Sf9Mk=
 github.com/richardwilkes/toolbox/v2 v2.22.0/go.mod h1:oXmo/imAJIm5UerR2qUubtcdX4OnjuZQPg4dqT/9Z/Y=
 github.com/richardwilkes/unison v0.126.0 h1:VPD/oUSqHTFBzJtOqFJb3F4g7RF8KGCvLf0v+h5OsyA=

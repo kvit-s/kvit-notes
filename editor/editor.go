@@ -11,6 +11,7 @@
 package editor
 
 import (
+	"github.com/kvit-s/kvit-notes/highlight"
 	"github.com/kvit-s/kvit-notes/query"
 	"math"
 	"sync/atomic"
@@ -81,9 +82,15 @@ type Editor struct {
 	tagEdit        *tagEditState // a card's chip row taking a label
 	duePick        *duePickState // a card's date picker, open or nil
 	// marks are the find bar's matches by block, drawn behind the text.
-	marks map[int64][]Mark
+	marks map[int64]blockMarks
 	// markList are the matches as SetMarks was last given them.
 	markList []Mark
+	// marksSet counts the calls of SetMarks, marksKey numbers what blocks have
+	// as their matches, and marksMoved are the blocks whose matches have moved
+	// with their text since the last call (marksIn).
+	marksSet   int
+	marksKey   int
+	marksMoved map[int64]bool
 	// Printing lays the note out for pages: no gutter, no side margins, and
 	// none of the controls a reader presses on screen.
 	Printing bool
@@ -249,6 +256,14 @@ type Editor struct {
 type cachedLayout struct {
 	key    layoutKey
 	layout *blockLayout
+}
+
+// syntax is what the layout has of the block's syntax colours, nil for none.
+func (c cachedLayout) syntax() *highlight.Block {
+	if c.layout == nil {
+		return nil
+	}
+	return c.layout.syntax
 }
 
 // New returns an editor showing doc.
@@ -646,7 +661,7 @@ func (e *Editor) layout(i int) *blockLayout {
 	d := e.Doc
 	b := &d.Blocks[i]
 	key := layoutKey{text: b.Text, attrs: b.Attrs, lang: b.Lang, kind: b.Kind, checked: b.Checked, quoted: b.Quoted != 0, width: e.textWidth(b), caret: -1,
-		generation: e.generation, marks: marksKey(e.marks[b.ID]), noWrap: e.codeNoWrap(b)}
+		generation: e.generation, marks: e.marksIn(b).key, noWrap: e.codeNoWrap(b)}
 	if e.wrapsCode(b) {
 		// A wrapped code block fills its panel, which can be wider than the
 		// text column.
@@ -655,7 +670,9 @@ func (e *Editor) layout(i int) *blockLayout {
 	// The markers around a caret are there to be edited. A document drawn
 	// read-only keeps them hidden: the first press of a sweep would otherwise
 	// show them and move the words along the line under the pointer.
-	if d.Focused && d.Caret.Block == b.ID && !e.seams.readOnlyLook() {
+	// A block without inline spans has none to show, so its layout stands
+	// wherever the caret goes in it.
+	if d.Focused && d.Caret.Block == b.ID && b.Kind.HasInline() && !e.seams.readOnlyLook() {
 		key.caret = min(d.Caret.Off, len([]rune(b.Text)))
 	}
 	if from, to, ok := d.SelectionIn(i); ok {

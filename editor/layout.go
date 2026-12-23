@@ -6,10 +6,13 @@ package editor
 // is drawn (the projection of the source) and in which style.
 
 import (
-	"github.com/kvit-s/kvit-notes/highlight"
-	"github.com/kvit-s/kvit-notes/mathtex"
 	"math"
 	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/kvit-s/kvit-notes/highlight"
+	"github.com/kvit-s/kvit-notes/mathtex"
 
 	"github.com/kvit-s/kvit-ui/kvitui/text"
 )
@@ -23,6 +26,10 @@ type blockLayout struct {
 	style text.Style // the block's base style
 	pitch float32
 	width float32
+	// syntax is a code block's text and its colours, for the block's next
+	// layout to go on from; nil for a block without a language. The layouts of
+	// a block have one between them, brought up to date by the last.
+	syntax *highlight.Block
 }
 
 // layoutKey is everything a block's layout depends on, so a layout is kept
@@ -35,11 +42,11 @@ type layoutKey struct {
 	checked    bool
 	quoted     bool // in a quote, whose text has a colour of its own
 	width      float32
-	caret      int    // -1 when the block does not hold the caret
-	selA, selB int    // the selection inside the block, in source offsets
-	generation int    // bumped when the theme or typography changes
-	marks      string // the find bar's matches in the block (marksKey)
-	noWrap     bool   // a line for each line of the source (codeNoWrap)
+	caret      int  // -1 when the block does not hold the caret, or looks the same with it
+	selA, selB int  // the selection inside the block, in source offsets
+	generation int  // bumped when the theme or typography changes
+	marks      int  // the find bar's matches in the block (blockMarks.key)
+	noWrap     bool // a line for each line of the source (codeNoWrap)
 
 	// fill is the width a table's grid spans when its room is wider
 	// (wideblocks.go).
@@ -117,40 +124,103 @@ func (e *Editor) styleFor(f runeFlags, base text.Style) text.Style {
 }
 
 // codeClassFlag is the flag each syntax class is drawn with.
-var codeClassFlag = map[highlight.Class]runeFlags{
+var codeClassFlag = [...]runeFlags{
 	highlight.Keyword: fCodeKeyword, highlight.Type: fCodeType, highlight.String: fCodeString,
 	highlight.Comment: fCodeComment, highlight.Number: fCodeNumber,
 }
 
 // runs are a projection's drawn text split where its style changes: its
-// flags, and its colour from a colour span.
-func (e *Editor) runs(proj projection, fl []runeFlags, base text.Style) []text.Span {
+// flags, and its colour from a colour span. source is the text proj is of.
+func (e *Editor) runs(proj projection, source string, fl []runeFlags, base text.Style) []text.Span {
 	colorAt := func(i int) string {
 		if proj.colors == nil {
 			return ""
 		}
 		return proj.colors[i]
 	}
-	var out []text.Span
+	// starts reports whether a run starts at i, after another.
+	starts := func(i int) bool {
+		return fl[i] != fl[i-1] || fl[i]&fMathBox != 0 || proj.colors != nil && proj.colors[i] != proj.colors[i-1]
+	}
+	if len(fl) == 0 {
+		return []text.Span{{Style: base}}
+	}
+	// How many there are, apart from those only a colour span or a formula
+	// starts, so that the list is made long enough at once.
+	n := 1
+	for i := 1; i < len(fl); i++ {
+		if fl[i] != fl[i-1] {
+			n++
+		}
+	}
+	// A long block of code has a hundred thousand runs in fewer than ten
+	// styles, so a style is worked out once for each set of flags.
+	type flagStyle struct {
+		flags runeFlags
+		style text.Style
+	}
+	var styles []flagStyle
+	styleOf := func(f runeFlags) text.Style {
+		for i := range styles {
+			if styles[i].flags == f {
+				return styles[i].style
+			}
+		}
+		st := e.styleFor(f, base)
+		styles = append(styles, flagStyle{f, st})
+		return st
+	}
+	drawn := drawnText{disp: proj.Disp, source: source, whole: proj.isSource()}
+	out := make([]text.Span, 0, n)
 	for i := 0; i < len(fl); {
 		j := i + 1
-		for j < len(fl) && fl[j] == fl[i] && colorAt(j) == colorAt(i) && fl[i]&fMathBox == 0 {
+		for j < len(fl) && !starts(j) {
 			j++
 		}
-		st := e.styleFor(fl[i], base)
+		st := styleOf(fl[i])
 		if fl[i]&fMathBox != 0 {
 			st = mathBoxStyle(proj, i, st)
 		}
 		if c, ok := parseColor(colorAt(i)); ok && fl[i]&(fMarker|fSelected|fLink|fBlank) == 0 {
 			st.Color = c
 		}
-		out = append(out, text.Span{Text: string(proj.Disp[i:j]), Style: st})
+		out = append(out, text.Span{Text: drawn.next(j), Style: st})
 		i = j
 	}
-	if len(out) == 0 {
-		out = []text.Span{{Style: base}}
+	if len(out) == 1 {
+		// The text package keeps the layout of a text in one style with the
+		// text, which may be a part of a whole file's.
+		out[0].Text = strings.Clone(out[0].Text)
 	}
 	return out
+}
+
+// drawnText hands out a projection's drawn text a piece at a time: parts of
+// its source where that is what is drawn, which takes no copy.
+type drawnText struct {
+	disp   []rune
+	source string
+	whole  bool // the source is drawn as it is
+	d      int  // the drawn offset the last piece ended at
+	at     int  // the byte of source there, when whole
+}
+
+// next is the drawn text from the end of the last piece to drawn offset d.
+func (t *drawnText) next(d int) string {
+	n, from := d-t.d, t.at
+	t.d = d
+	switch {
+	case !t.whole:
+		return string(t.disp[d-n : d])
+	case len(t.source) == len(t.disp):
+		t.at += n // every character is one byte
+	default:
+		for range n {
+			_, size := utf8.DecodeRuneInString(t.source[t.at:])
+			t.at += size
+		}
+	}
+	return t.source[from:t.at]
 }
 
 // withSelection draws selected text in the accent's ground and label colour.
@@ -169,27 +239,43 @@ func withSelection(e *Editor, st text.Style, f runeFlags) text.Style {
 // 240,000 characters of JSON took 11.6 s with its colours and 0.6 s without.
 const maxColouredLine = 10_000
 
-// syntaxFlags is fl with the syntax colours of code in a language, drawn as
-// disp, a class to a run. A line longer than maxColouredLine gets none.
-func syntaxFlags(lang, code string, disp []rune, fl []runeFlags) []runeFlags {
-	plain := fl
-	fl = slices.Clone(fl)
-	for _, sp := range highlight.Highlight(lang, code) {
-		for k := sp.Start; k < sp.End && k < len(fl); k++ {
-			fl[k] |= codeClassFlag[sp.Class]
+// addSyntax adds the syntax colours of a code block's text to its flags, a
+// class to a run. A line longer than maxColouredLine gets none.
+func addSyntax(fl []runeFlags, code string, src []rune, spans []highlight.Span) {
+	for _, sp := range spans {
+		f := codeClassFlag[sp.Class]
+		for k := sp.Start; k < sp.End; k++ {
+			fl[k] |= f
 		}
 	}
-	for start := 0; start < len(disp); {
+	if !mayHaveLongLine(code) {
+		return
+	}
+	for start := 0; start < len(src); {
 		end := start
-		for end < len(disp) && disp[end] != '\n' {
+		for end < len(src) && src[end] != '\n' {
 			end++
 		}
 		if end-start > maxColouredLine {
-			copy(fl[start:end], plain[start:end])
+			for k := start; k < end; k++ {
+				fl[k] &^= fCodeSyntax
+			}
 		}
 		start = end + 1
 	}
-	return fl
+}
+
+// mayHaveLongLine reports whether code has a line of more than
+// maxColouredLine bytes, as one of more characters has.
+func mayHaveLongLine(code string) bool {
+	for len(code) > maxColouredLine {
+		end := strings.LastIndexByte(code[:maxColouredLine+1], '\n')
+		if end < 0 {
+			return true
+		}
+		code = code[end+1:]
+	}
+	return false
 }
 
 // layOut lays a block's text out at a width for the given caret and
@@ -210,19 +296,21 @@ func (e *Editor) layOut(b *Block, width float32, noWrap bool, caret, selA, selB 
 		reveal = func(sp span) bool { return revealed(sp, caret, a, c) }
 	}
 	proj := e.typesetInline(project(src, spans, reveal), e.blockStyle(b), true)
-	fl := proj.flags
+	fl := slices.Clone(proj.flags)
+	var syntax *highlight.Block
 	if b.Kind == Code && b.Lang != "" {
-		fl = syntaxFlags(b.Lang, b.Text, proj.Disp, fl)
+		if syntax = e.layouts[b.ID].syntax(); syntax == nil {
+			syntax = &highlight.Block{}
+		}
+		addSyntax(fl, b.Text, src, syntax.Highlight(b.Lang, src))
 	}
 	proj.colors = e.fenceColours(b, proj.colors)
 	if b.Kind == Todo && b.Checked {
-		fl = slices.Clone(fl)
 		for k := range fl {
 			fl[k] |= fStrike
 		}
 	}
-	for _, m := range e.marks[b.ID] {
-		fl = slices.Clone(fl)
+	for _, m := range e.marksIn(b).marks {
 		f := fMatch
 		if m.Current {
 			f = fMatchCurrent
@@ -233,7 +321,6 @@ func (e *Editor) layOut(b *Block, width float32, noWrap bool, caret, selA, selB 
 		}
 	}
 	if selA != selB {
-		fl = slices.Clone(fl)
 		for k := proj.S2D[selA]; k < proj.S2D[selB] && k < len(fl); k++ {
 			fl[k] |= fSelected
 		}
@@ -242,10 +329,9 @@ func (e *Editor) layOut(b *Block, width float32, noWrap bool, caret, selA, selB 
 	if _, on := e.dropCap(b); on && caret < 0 && len(fl) > 0 {
 		// The first letter is left blank in place, the drop cap drawn
 		// beside the text standing in for it.
-		fl = slices.Clone(fl)
 		fl[0] |= fBlank
 	}
-	runs := e.runs(proj, fl, base)
+	runs := e.runs(proj, b.Text, fl, base)
 	pitch := e.pitch(base)
 	opt := text.Options{MaxWidth: width, Pitch: pitch, KeepTrailingSpace: true}
 	if noWrap {
@@ -262,7 +348,7 @@ func (e *Editor) layOut(b *Block, width float32, noWrap bool, caret, selA, selB 
 		opt.Align = text.AlignEnd
 	}
 	tl := e.ui.Fonts.Layout(runs, opt)
-	return &blockLayout{proj: proj, text: tl, style: base, pitch: pitch, width: width}
+	return &blockLayout{proj: proj, text: tl, style: base, pitch: pitch, width: width, syntax: syntax}
 }
 
 // height is the height of the laid-out text, down to a whole pixel, so rows

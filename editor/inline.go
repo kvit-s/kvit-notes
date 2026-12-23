@@ -87,6 +87,9 @@ const (
 	fMatch        // a find bar match
 	fMatchCurrent // the find bar's current match
 	fMathBox      // a typeset $…$ span, laid out as its formula's box (mathinline.go)
+
+	// fCodeSyntax is every syntax colour.
+	fCodeSyntax = fCodeKeyword | fCodeType | fCodeString | fCodeComment | fCodeNumber
 )
 
 // spanFlags are the styles a kind of span is drawn with.
@@ -118,7 +121,9 @@ func spanFlags(k spanKind) runeFlags {
 	return 0
 }
 
-// projection is what gets drawn for one block's source.
+// projection is what gets drawn for one block's source. Its slices are not
+// changed once it is made: Disp is Src where all of the source is drawn, and
+// D2S then a part of S2D.
 type projection struct {
 	Src   []rune
 	Spans []span
@@ -134,6 +139,10 @@ type projection struct {
 	boxes map[int]*inlineBox
 }
 
+// isSource reports whether the source is drawn as it is, with no marker hidden
+// and no formula typeset.
+func (p *projection) isSource() bool { return len(p.Disp) == len(p.Src) && len(p.boxes) == 0 }
+
 // revealed reports whether a span shows its markers for this caret and
 // selection. Touching an edge counts.
 func revealed(sp span, caret, selA, selB int) bool {
@@ -146,6 +155,16 @@ func revealed(sp span, caret, selA, selB int) bool {
 // project builds the drawn text. reveal is nil for a block without the
 // caret, which shows every span rendered.
 func project(src []rune, spans []span, reveal func(span) bool) projection {
+	if len(spans) == 0 {
+		// The source is drawn as it is, each offset in one the same in the
+		// other. All of a code block is, which can be long.
+		n := len(src)
+		same := make([]int, n+1)
+		for i := range same {
+			same[i] = i
+		}
+		return projection{Src: src, Spans: spans, Disp: src[:n:n], flags: make([]runeFlags, n), D2S: same[:n:n], S2D: same}
+	}
 	hidden := make([]bool, len(src))
 	fl := make([]runeFlags, len(src))
 	var colors []string

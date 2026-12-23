@@ -2,12 +2,15 @@ package editor
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
+	"time"
 
 	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 	"github.com/kvit-s/kvit-ui/kvitui/uitest"
 	"github.com/richardwilkes/unison"
+	"github.com/richardwilkes/unison/enums/mod"
 )
 
 // What a typed character costs in a short note and in a long one:
@@ -19,6 +22,8 @@ import (
 // of 10, 190 and 1,000 KB, with the caret in the first paragraph, in the middle
 // and in the last, and in a long note that has code, tables, quotes and
 // callouts in it as well, and one that starts with a table of contents.
+//
+// A key is also timed in one long block of code (BenchmarkTypingInCode).
 
 // longProse is Markdown of at least size bytes: a heading, a paragraph of
 // about 150 characters and two list items, over and over.
@@ -102,4 +107,76 @@ func benchTyping(b *testing.B, md string, at int) {
 		b.StopTimer()
 		b.ReportMetric(float64(len(e.Doc.Blocks)), "blocks")
 	})
+}
+
+// longCode is a Go code block of the given number of lines.
+func longCode(lines int) string {
+	var b strings.Builder
+	b.WriteString("```go\n")
+	for i := range lines {
+		fmt.Fprintf(&b, "if err := store.Open(path%d, false); err != nil { return err } // step %d\n", i, i)
+	}
+	b.WriteString("```\n")
+	return b.String()
+}
+
+// BenchmarkTypingInCode times keys in one long block of code, with the caret
+// in its middle: a typed character, the caret moved by one, and the selection
+// grown by one. Each ends with the block laid out again where it has to be.
+func BenchmarkTypingInCode(b *testing.B) {
+	for _, lines := range []int{300, 1_000, 6_000} {
+		for _, key := range []string{"type", "caret", "select"} {
+			b.Run(fmt.Sprintf("%d/%s", lines, key), func(b *testing.B) { benchCode(b, lines, key) })
+		}
+	}
+}
+
+func benchCode(b *testing.B, lines int, key string) {
+	var e *Editor
+	s := uitest.Open(b, uitest.Options{Width: 900, Height: 700}, func(ui *kvitui.UI) unison.Paneler {
+		e = New(ui, NewDoc(ParseMarkdown(longCode(lines))))
+		return kvitui.NewRegion(ui, e)
+	})
+	s.Do(func() {
+		blk := &e.Doc.Blocks[0]
+		middle := strings.Index(blk.Text, fmt.Sprintf("path%d,", lines/2))
+		e.FocusBlock(0, middle)
+		// Keys go there and back, so that the block stays as long as it was
+		// and the caret stays in the middle.
+		const there = 40
+		press := func(i int) bool {
+			back := i%(2*there) >= there
+			switch {
+			case key == "type" && back:
+				return e.KeyDownCallback(unison.KeyBackspace, 0, false)
+			case key == "type":
+				return e.RuneTypedCallback('x')
+			case back:
+				return e.KeyDownCallback(unison.KeyLeft, selecting(key), false)
+			}
+			return e.KeyDownCallback(unison.KeyRight, selecting(key), false)
+		}
+		fastest := time.Duration(math.MaxInt64)
+		b.ReportAllocs()
+		b.ResetTimer()
+		for i := range b.N {
+			start := time.Now()
+			if !press(i) {
+				b.Error("the editor did not take a key")
+				return
+			}
+			e.layout(0)
+			fastest = min(fastest, time.Since(start))
+		}
+		b.StopTimer()
+		b.ReportMetric(float64(fastest.Nanoseconds())/1e6, "fastest-ms")
+	})
+}
+
+// selecting is the modifier a key is pressed with to grow the selection.
+func selecting(key string) mod.Modifiers {
+	if key == "select" {
+		return mod.Shift
+	}
+	return 0
 }

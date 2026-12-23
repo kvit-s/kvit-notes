@@ -142,6 +142,57 @@ func TestTheFindBarFollowsTheNoteAsItIsEdited(t *testing.T) {
 	}
 }
 
+// Typing in the note while the find bar is open leaves the view at the caret,
+// and searching or stepping to another match scrolls to the match.
+func TestTypingWithTheFindBarOpenStaysAtTheCaret(t *testing.T) {
+	var md strings.Builder
+	md.WriteString("the needle at the top\n\n")
+	for i := range 300 {
+		fmt.Fprintf(&md, "Paragraph %d.\n\n", i)
+	}
+	s := openVault(t, notes{"A.md": md.String()})
+	s.screen.KeyPress(unison.KeyF, mod.Control)
+	const at = 250
+	view := func() (y float32) {
+		s.do(func() { _, y = s.w.region.Position() })
+		return y
+	}
+	s.do(func() {
+		s.w.finder.query.SetText("needle")
+		s.w.finder.recompute(true)
+	})
+	if y := view(); y > 100 {
+		t.Errorf("a search left the view at %v, away from its match at the top", y)
+	}
+	s.do(func() { s.w.Editor.FocusBlock(at, 0) })
+	caret := view()
+	if caret < 1000 {
+		t.Fatalf("with the caret in block %d the view is at %v, so this note does not test that it stays there", at, caret)
+	}
+	for _, key := range []struct {
+		name  string
+		press func(e *editor.Editor)
+	}{
+		{"a character", func(e *editor.Editor) { e.RuneTypedCallback('x') }},
+		{"Backspace", func(e *editor.Editor) { e.KeyDownCallback(unison.KeyBackspace, mod.None, false) }},
+		{"a word that is a match", func(e *editor.Editor) {
+			for _, r := range "needle " {
+				e.RuneTypedCallback(r)
+			}
+		}},
+		{"undo", func(e *editor.Editor) { e.KeyDownCallback(unison.KeyZ, mod.Control, false) }},
+	} {
+		s.do(func() { key.press(s.w.Editor) })
+		if y := view(); y != caret {
+			t.Errorf("%s moved the view from %v to %v", key.name, caret, y)
+		}
+	}
+	s.do(func() { s.w.finder.step(1) })
+	if y := view(); y > 100 {
+		t.Errorf("the next match left the view at %v, away from the match at the top", y)
+	}
+}
+
 // A key typed in the note has only its own block searched again.
 func TestAKeySearchesItsOwnBlock(t *testing.T) {
 	s := openVault(t, notes{"A.md": "an old fox\n\nanother old fox\n\nthe old hound\n"})

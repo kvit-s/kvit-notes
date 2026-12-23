@@ -77,6 +77,14 @@ and this project adheres to
   tool that sends a whole sentence of keys at once. In a note of 1,000 KB each
   character took about 140 ms, and now takes about 1 ms, with the outline shown
   or the find bar open as well.
+- Typing in a long block of code no longer waits at every key. In a block of
+  6,000 lines each character, and each step of the caret, took about 2 seconds;
+  a character now takes about 11 ms and a step of the caret less than 1 ms.
+  With the find bar open on a word that is in the block 6,000 times, a character
+  took over 3 seconds more, and now takes about 14 ms.
+- Typing in a note while the find bar is open no longer scrolls away from the
+  caret to the current match. The note scrolls to a match when you search or
+  step to one.
 - Undo takes far less memory in a long note. 200 steps in a note of 1,000 KB
   took about 760 MB, and more as editing went on; they now take about 2 MB.
 - The last six searches are listed under the search field while it is empty

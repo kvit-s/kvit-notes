@@ -220,5 +220,5 @@ func drawInlineMath(gc *unison.Canvas, l *text.Layout, p projection, x, y float3
 func (e *Editor) inlineText(src string, st text.Style, width float32) (*text.Layout, projection) {
 	r := []rune(src)
 	p := e.typesetInline(project(r, parseInline(r), nil), st, false)
-	return e.ui.Fonts.Layout(e.runs(p, p.flags, st), text.Options{MaxWidth: max(1, width)}), p
+	return e.ui.Fonts.Layout(e.runs(p, src, p.flags, st), text.Options{MaxWidth: max(1, width)}), p
 }

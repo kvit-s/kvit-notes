@@ -66,7 +66,7 @@ func (e *Editor) cellText(src string, header bool, width float32) (*text.Layout,
 		base.Weight = text.Bold
 	}
 	proj := e.typesetInline(project(r, parseInline(r), nil), base, true)
-	return e.ui.Fonts.Layout(e.runs(proj, proj.flags, base), text.Options{MaxWidth: width, Pitch: e.pitch(base)}), proj
+	return e.ui.Fonts.Layout(e.runs(proj, src, proj.flags, base), text.Options{MaxWidth: width, Pitch: e.pitch(base)}), proj
 }
 
 // gridFor lays a table block out at its width, from a cache. Its room is

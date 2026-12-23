@@ -384,12 +384,11 @@ func (e *Editor) mathKey(key unison.KeyCode, ctrl, shift bool) bool {
 // mathKeyOn handles Backspace and Delete in a fresh pair, Tab and Shift+Tab
 // along template slots, and Ctrl+Space, on surface s.
 func (e *Editor) mathKeyOn(s mathSurface, t *mathTrack, key unison.KeyCode, ctrl, shift bool) bool {
-	r := s.text()
 	selA, selB := s.selection()
 	caret := s.caret()
 	switch {
 	case key == unison.KeySpace && ctrl:
-		u := s.unitAt(caret)
+		r, u := s.text(), s.unitAt(caret)
 		if _, _, in := mathSpanAt(r, u, caret); !in {
 			return false
 		}

@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/kvit-s/kvit-notes/textdiagram"
 )
@@ -96,6 +97,29 @@ func (d *Doc) CaretBlock() *Block { return d.Block(d.Caret.Block) }
 
 func runes(s string) []rune { return []rune(s) }
 
+// replaced is s with put in place of its characters from from up to to, the
+// same as string(r[:from]) + put + string(r[to:]) of its runes r. A key in a
+// long block of code changes one of its characters, so the others are copied
+// as they are rather than taken apart and put together again.
+func replaced(s string, from, to int, put string) string {
+	if !utf8.ValidString(s) {
+		s = string(runes(s)) // each byte that is no character becomes U+FFFD
+	}
+	a := byteAt(s, from)
+	return s[:a] + put + s[a+byteAt(s[a:], to-from):]
+}
+
+// byteAt is the byte character n of s starts at, or the end of s.
+func byteAt(s string, n int) int {
+	for i := range s {
+		if n == 0 {
+			return i
+		}
+		n--
+	}
+	return len(s)
+}
+
 // SetCaret puts the caret in a block with no selection.
 func (d *Doc) SetCaret(id int64, off int) {
 	d.Caret = Pos{id, off}
@@ -128,13 +152,12 @@ func (d *Doc) SelectionIn(i int) (int, int, bool) {
 	if i < ia || i > ib {
 		return 0, 0, false
 	}
-	n := len(runes(d.Blocks[i].Text))
-	from, to := 0, n
+	from, to := 0, b.Off
 	if i == ia {
 		from = a.Off
 	}
-	if i == ib {
-		to = b.Off
+	if i != ib {
+		to = utf8.RuneCountInString(d.Blocks[i].Text)
 	}
 	return from, to, true
 }
@@ -290,9 +313,8 @@ func (d *Doc) insert(text string, how insertion) {
 			}
 			return
 		}
-		r := runes(b.Text)
-		off := min(d.Caret.Off, len(r))
-		b.Text = string(r[:off]) + text + string(r[off:])
+		off := min(d.Caret.Off, utf8.RuneCountInString(b.Text))
+		b.Text = replaced(b.Text, off, off, text)
 		off += len(runes(text))
 		if how.ingest && b.Kind == Code {
 			// The straightening moves nothing to the right of what it
@@ -559,8 +581,7 @@ func (d *Doc) Backspace() {
 	b := &d.Blocks[i]
 	if d.Caret.Off > 0 {
 		d.Edit("typing", func() {
-			r := runes(b.Text)
-			b.Text = string(r[:d.Caret.Off-1]) + string(r[d.Caret.Off:])
+			b.Text = replaced(b.Text, d.Caret.Off-1, d.Caret.Off, "")
 			d.SetCaret(b.ID, d.Caret.Off-1)
 		})
 		return
@@ -618,10 +639,9 @@ func (d *Doc) DeleteForward() {
 	}
 	i := d.Index(d.Caret.Block)
 	b := &d.Blocks[i]
-	r := runes(b.Text)
-	if d.Caret.Off < len(r) {
+	if d.Caret.Off < utf8.RuneCountInString(b.Text) {
 		d.Edit("typing", func() {
-			b.Text = string(r[:d.Caret.Off]) + string(r[d.Caret.Off+1:])
+			b.Text = replaced(b.Text, d.Caret.Off, d.Caret.Off+1, "")
 		})
 		return
 	}

@@ -22,6 +22,7 @@ func BenchmarkTyping(b *testing.B) {
 		size    int
 		outline bool
 		find    string // what the find bar is open with
+		code    int    // the lines of the one block of code the note then is
 	}{
 		{name: "10KB", size: 10_000},
 		{name: "190KB", size: 190_000},
@@ -29,12 +30,23 @@ func BenchmarkTyping(b *testing.B) {
 		{name: "1000KB-outline", size: 1_000_000, outline: true},
 		{name: "1000KB-find", size: 1_000_000, find: "item"},
 		{name: "1000KB-find-few", size: 1_000_000, find: "section 77"},
+		{name: "code", code: 6_000},
+		{name: "code-find", code: 6_000, find: "return"},
 	} {
 		b.Run(n.name, func(b *testing.B) {
 			var md strings.Builder
 			for i := 0; md.Len() < n.size; i++ {
 				fmt.Fprintf(&md, "## Section %d\n\nParagraph %d of the note, with `code` and **bold** in it, going on for long "+
 					"enough to wrap onto a second line in any window that the note is opened in here.\n\n- an item of section %d\n- another item\n\n", i, i, i)
+			}
+			kind := editor.Paragraph
+			if n.code > 0 {
+				kind = editor.Code
+				md.WriteString("```go\n")
+				for i := range n.code {
+					fmt.Fprintf(&md, "if err := store.Open(path%d, false); err != nil { return err } // step %d\n", i, i)
+				}
+				md.WriteString("```\n")
 			}
 			root := b.TempDir()
 			writeNotes(b, root, notes{"Long.md": md.String()})
@@ -48,7 +60,7 @@ func BenchmarkTyping(b *testing.B) {
 				w.showPane("view.outline", n.outline)
 				e := w.Editor
 				at := len(e.Doc.Blocks) / 2
-				for e.Doc.Blocks[at].Kind != editor.Paragraph {
+				for e.Doc.Blocks[at].Kind != kind {
 					at++
 				}
 				if n.find != "" {
