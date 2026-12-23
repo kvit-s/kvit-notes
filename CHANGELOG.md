@@ -17,6 +17,10 @@ and this project adheres to
 
 ### Fixed
 
+- On Windows, a right click on a file or folder in an open, save or folder
+  dialog can no longer end the program because of another program's add-on to
+  that menu. Windows loads such add-ons into Kvit Notes, and a memory fault
+  that an add-on had already dealt with could still end it, with no message.
 - The arrow after the language in a code block's header is there only where a
   press opens the language menu. A note that cannot be edited, such as an
   earlier version or one in the trash, had it too, and so had Markdown kept as
