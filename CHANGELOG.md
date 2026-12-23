@@ -17,6 +17,23 @@ and this project adheres to
 
 ### Fixed
 
+- The arrow after the language in a code block's header is there only where a
+  press opens the language menu. A note that cannot be edited, such as an
+  earlier version or one in the trash, had it too, and so had Markdown kept as
+  written, such as front matter, and a table's source. A press on it there
+  opened nothing.
+- A press at the top left of a collection query's results no longer opens the
+  menu of code languages, which belongs to the query's source. A press at the
+  top right of the results, or of a table of contents, no longer replaces what
+  is on the clipboard with the block's source.
+- In a note that cannot be edited, a table of contents, a query's results, a
+  task board, a diagram and an equation stay drawn when they are pressed or the
+  arrow keys reach them. They were replaced by their source.
+- The menu a right-click opens in a note that cannot be edited has only the
+  commands for the block that work there: Copy, Copy as and Export. It listed
+  all of them, such as Delete and Turn into, which did nothing.
+- A code block in a note that cannot be edited no longer says "Ctrl+Enter: new
+  block" when it is clicked, since no block can be added there.
 - Long lines of code indented with tabs wrap inside their panel in a PDF. They
   ran past it, and with two or more tabs their ends were cut off at the edge
   of the page.

@@ -86,11 +86,9 @@ func (e *Editor) mathOn(i int) bool {
 	return e.Doc.Blocks[i].Kind == Math && mathtex.Available()
 }
 
-// mathEditing reports whether equation i shows its TeX: it holds the caret.
-func (e *Editor) mathEditing(i int) bool {
-	d := e.Doc
-	return d.Focused && d.Caret.Block == d.Blocks[i].ID
-}
+// mathEditing reports whether equation i shows its TeX: it holds the caret,
+// in a document that can be edited.
+func (e *Editor) mathEditing(i int) bool { return e.sourceOpens(&e.Doc.Blocks[i]) }
 
 // mathReads reports whether equation i shows only its typeset form.
 func (e *Editor) mathReads(i int) bool { return e.mathOn(i) && !e.mathEditing(i) }
@@ -233,7 +231,7 @@ func (e *Editor) mathPreview(i int, top float32) (geom.Rect, mathShown, *centred
 func (e *Editor) mathHint(i int, top float32) (*text.Layout, geom.Point) {
 	p, _, _ := e.mathPreview(i, top)
 	hintSize := max(9, e.ui.Typography.MonoSize()-4)
-	l := e.ui.Fonts.Layout([]text.Span{{Text: KeyNames("Ctrl+Enter: new block"),
+	l := e.ui.Fonts.Layout([]text.Span{{Text: e.returnHint(),
 		Style: text.Style{Family: e.ui.Typography.FontFamily(), Size: float32(hintSize), Color: colour(e.tok().TextFaint)}}}, text.Options{})
 	w, _ := l.Size()
 	return l, geom.NewPoint(p.Right()-w, p.Bottom()+e.px(mathSpacing))

@@ -380,10 +380,11 @@ func (e *Editor) diagramRendered() {
 	e.changed()
 }
 
-// diagramEditing reports whether block i is a diagram with the caret in it.
+// diagramEditing reports whether block i is a diagram whose source the caret
+// in it shows, with a preview under it.
 func (e *Editor) diagramEditing(i int) bool {
 	b := &e.Doc.Blocks[i]
-	return isMermaid(b) && e.Doc.Focused && e.Doc.Caret.Block == b.ID
+	return isMermaid(b) && e.sourceOpens(b)
 }
 
 // diagramReads reports whether block i is a diagram shown as its drawing.
@@ -642,7 +643,7 @@ func (e *Editor) diagramPreviewPartsAt(i int, top float32) previewParts {
 	p.notesAt = geom.NewPoint(p.window.X, p.panel.Bottom()-e.px(diagramPreviewPad)-notesH)
 	// The key that leaves the block, in the corner under the preview.
 	hintSize := max(9, e.ui.Typography.MonoSize()-4)
-	p.hint = e.ui.Fonts.Layout([]text.Span{{Text: KeyNames("Ctrl+Enter: new block"),
+	p.hint = e.ui.Fonts.Layout([]text.Span{{Text: e.returnHint(),
 		Style: text.Style{Family: e.ui.Typography.FontFamily(), Size: float32(hintSize), Color: colour(t.TextFaint)}}}, text.Options{})
 	hw, _ := p.hint.Size()
 	p.hintAt = geom.NewPoint(code.Right()-hw, p.panel.Bottom()+e.px(diagramSpacing))

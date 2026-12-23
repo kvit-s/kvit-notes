@@ -170,10 +170,10 @@ const (
 )
 
 // tocShows reports whether a table of contents is drawn as its card: while
-// the caret is elsewhere.
+// the caret is elsewhere, and in a read-only document wherever it is.
 func (e *Editor) tocShows(i int) bool {
 	b := &e.Doc.Blocks[i]
-	return isToc(b) && !(e.Doc.Focused && e.Doc.Caret.Block == b.ID)
+	return isToc(b) && !e.sourceOpens(b)
 }
 
 // tocHeight is the card's row height.

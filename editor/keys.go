@@ -509,6 +509,20 @@ func (e *Editor) moveKey(key unison.KeyCode, ctrl, shift bool) bool {
 		return Pos{}, false
 	}
 
+	if e.staysDrawn(i) {
+		// A key steps over the whole of it, since its source is not drawn.
+		switch key {
+		case unison.KeyLeft, unison.KeyUp:
+			off, disp = 0, 0
+		case unison.KeyRight, unison.KeyDown:
+			off, disp = len(r), len(l.proj.Disp)
+		case unison.KeyHome, unison.KeyEnd:
+			if !ctrl {
+				return true
+			}
+		}
+	}
+
 	switch key {
 	case unison.KeyLeft:
 		switch {
@@ -623,6 +637,12 @@ func (e *Editor) posAtX(id int64, x float32, firstLine bool) Pos {
 	i := e.Doc.Index(id)
 	if i < 0 || !e.Doc.Blocks[i].Kind.IsText() {
 		return Pos{id, 0}
+	}
+	if e.staysDrawn(i) {
+		if firstLine {
+			return Pos{id, 0}
+		}
+		return Pos{id, len(runes(e.Doc.Blocks[i].Text))}
 	}
 	l := e.layout(i)
 	li := 0

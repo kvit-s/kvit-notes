@@ -72,7 +72,7 @@ func (e *Editor) showFormatBar() {
 		// The menu belongs to the editor rather than to the bar, which goes
 		// while the menu has the keyboard.
 		at := e.RectFromRoot(colour.RectToRoot(colour.ContentRect(false)))
-		e.ui.ShowMenuAt(e, at, "Text color", e.ColorItems())
+		e.showMenu(at, "Text color", e.ColorItems())
 	})
 	colour = parts[len(parts)-1].(*kvitui.Button)
 	row := kvitui.Row(e.ui, kvitui.Px(1), parts...)

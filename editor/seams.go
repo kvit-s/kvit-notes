@@ -77,6 +77,9 @@ type Embedding struct {
 	// crosses blocks; Shift+Enter still breaks the line; Ctrl+Enter is
 	// reported from every block, a list and a code block included.
 	ReturnPressed func(blockIndex int)
+	// returnSends is set with a ReturnPressed that sends, as the message
+	// box's does, for the hint under a block's source to say so.
+	returnSends bool
 	// OpenPicture, when set, is asked to show a picture a press landed on,
 	// in place of the editor's own full-size view drawn inside its panel.
 	OpenPicture func(path, alt string)

@@ -534,7 +534,7 @@ func clampTableSize(cols, rows int) (int, int) {
 // alignment and widths, with the swept rectangle's copy and clear first
 // while cells are selected.
 func (e *Editor) tableCellMenu(i, row, col int, at geom.Rect) {
-	e.ui.ShowMenuAt(e, at, "Table", e.tableCellMenuItems(i, row, col))
+	e.showMenu(at, "Table", e.tableCellMenuItems(i, row, col))
 }
 
 // tableCellMenuItems builds the right-click cell menu's lines.

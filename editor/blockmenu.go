@@ -22,15 +22,18 @@ type blockCommand struct {
 	more  []blockCommand // the submenu this line opens
 	// only limits a line to embed or image blocks; "" shows it always.
 	only string // "embed", "image", or ""
+	// reads marks a line that leaves the note as it is, which a read-only
+	// document has too. The others would do nothing there.
+	reads bool
 }
 
 var blockCommands = []blockCommand{
-	{label: "&Copy", run: func(e *Editor, ids []int64) { e.copyMarkdown(e.blocksMarkdown(ids)) }},
-	{label: "Copy &as", more: []blockCommand{
-		{label: "&Markdown", run: func(e *Editor, ids []int64) { unison.ClipboardSetText(e.blocksMarkdown(ids)) }},
-		{label: "&Plain text", run: func(e *Editor, ids []int64) { unison.ClipboardSetText(e.blocksPlain(ids)) }},
+	{label: "&Copy", reads: true, run: func(e *Editor, ids []int64) { e.copyMarkdown(e.blocksMarkdown(ids)) }},
+	{label: "Copy &as", reads: true, more: []blockCommand{
+		{label: "&Markdown", reads: true, run: func(e *Editor, ids []int64) { unison.ClipboardSetText(e.blocksMarkdown(ids)) }},
+		{label: "&Plain text", reads: true, run: func(e *Editor, ids []int64) { unison.ClipboardSetText(e.blocksPlain(ids)) }},
 	}},
-	{label: "&Export", asks: true, run: func(e *Editor, ids []int64) {
+	{label: "&Export", asks: true, reads: true, run: func(e *Editor, ids []int64) {
 		if e.OnExport != nil {
 			e.OnExport(ids)
 		}
@@ -209,7 +212,24 @@ func (e *Editor) openBlockMenu(id int64, at geom.Rect) {
 		ids = e.SelectedBlocks()
 	}
 	e.closeMenu()
-	e.ui.ShowMenuAt(e, at, "Block", e.menuItems(blockCommands, ids))
+	e.showMenu(at, "Block", e.menuItems(blockCommands, ids))
+}
+
+// showMenu opens one of the editor's menus under a part of it, given in the
+// editor's coordinates, and keeps what closes it for hideMenu. title is what a
+// screen reader calls the menu.
+func (e *Editor) showMenu(at geom.Rect, title string, items []kvitui.MenuItem) {
+	e.closeShown = e.ui.ShowMenuAt(e, at, title, items)
+}
+
+// hideMenu closes the menu showMenu opened last, if it is still open. The /
+// menu and the lists like it are closed by closeMenu.
+func (e *Editor) hideMenu() {
+	if e.closeShown != nil {
+		hide := e.closeShown
+		e.closeShown = nil
+		hide()
+	}
 }
 
 // hasOnly reports whether ids hold a block of the menu's limited kind.
@@ -233,11 +253,16 @@ func (e *Editor) hasOnly(ids []int64, only string) bool {
 	return false
 }
 
-// menuItems turns commands for blocks into menu lines.
+// menuItems turns commands for blocks into menu lines: all of them in a note
+// that can be edited, and in a read-only document those that do something
+// there, which Export does where the program has said how.
 func (e *Editor) menuItems(cmds []blockCommand, ids []int64) []kvitui.MenuItem {
 	var items []kvitui.MenuItem
 	for _, c := range cmds {
 		if c.only != "" && !e.hasOnly(ids, c.only) {
+			continue
+		}
+		if e.Doc.ReadOnly && (!c.reads || c.label == "&Export" && e.OnExport == nil) {
 			continue
 		}
 		if c.sep && len(items) > 0 {
@@ -336,7 +361,7 @@ func (e *Editor) openTextMenu(at geom.Rect) {
 		items = append(items, kvitui.MenuItem{Separator: true},
 			kvitui.MenuItem{Text: "Block", Items: e.menuItems(blockCommands, []int64{b.ID})})
 	}
-	e.ui.ShowMenuAt(e, at, "Text", items)
+	e.showMenu(at, "Text", items)
 }
 
 // openLinkMenu opens the menu for a link under the pointer: open it, edit
@@ -344,7 +369,7 @@ func (e *Editor) openTextMenu(at geom.Rect) {
 func (e *Editor) openLinkMenu(at geom.Rect, pos Pos) {
 	if items := e.linkMenuItems(pos); items != nil {
 		e.closeMenu()
-		e.ui.ShowMenuAt(e, at, "Link", items)
+		e.showMenu(at, "Link", items)
 		return
 	}
 	e.openTextMenu(at)

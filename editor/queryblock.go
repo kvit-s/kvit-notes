@@ -21,11 +21,12 @@ import (
 // isQuery reports whether a block is a collection query.
 func isQuery(b *Block) bool { return b.Kind == Code && b.Lang == "query" }
 
-// queryShows reports whether a query block shows its results: while the
-// caret is elsewhere and there is a vault to ask.
+// queryShows reports whether a query block shows its results: while there is
+// a vault to ask and the caret is elsewhere, and in a read-only document
+// wherever the caret is.
 func (e *Editor) queryShows(i int) bool {
 	b := &e.Doc.Blocks[i]
-	return isQuery(b) && e.RunQuery != nil && !(e.Doc.Focused && e.Doc.Caret.Block == b.ID)
+	return isQuery(b) && e.RunQuery != nil && !e.sourceOpens(b)
 }
 
 // The results in design pixels.

@@ -34,10 +34,10 @@ import (
 func isBoard(b *Block) bool { return b.Kind == Code && strings.EqualFold(b.Lang, "kanban") }
 
 // boardShows reports whether a board is drawn as its columns: while the
-// caret is elsewhere.
+// caret is elsewhere, and in a read-only document wherever it is.
 func (e *Editor) boardShows(i int) bool {
 	b := &e.Doc.Blocks[i]
-	return isBoard(b) && !(e.Doc.Focused && e.Doc.Caret.Block == b.ID)
+	return isBoard(b) && !e.sourceOpens(b)
 }
 
 // The board in design pixels.
@@ -610,7 +610,12 @@ func (e *Editor) boardPress(i int, where geom.Point, right bool) bool {
 			continue
 		}
 		if right {
-			e.ui.ShowMenuAt(e, geom.NewRect(where.X, where.Y, 0, 0), "Card", e.cardItems(id, c.col, c.index))
+			if e.Doc.ReadOnly {
+				// Every line of a card's menu changes it, so the board's own
+				// menu opens here as beside the cards.
+				return false
+			}
+			e.showMenu(geom.NewRect(where.X, where.Y, 0, 0), "Card", e.cardItems(id, c.col, c.index))
 			return true
 		}
 		// The chip row answers chip by chip; a press there is never the

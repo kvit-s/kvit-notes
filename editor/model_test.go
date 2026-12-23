@@ -8,6 +8,9 @@ import (
 	"time"
 
 	kvitui "github.com/kvit-s/kvit-ui/kvitui"
+	"github.com/richardwilkes/toolbox/v2/geom"
+	"github.com/richardwilkes/unison"
+	"github.com/richardwilkes/unison/enums/mod"
 )
 
 func spansOf(s string) []span { return parseInline([]rune(s)) }
@@ -978,6 +981,101 @@ func TestBlockMenuHasExport(t *testing.T) {
 			t.Errorf("export got %v", got)
 		}
 	})
+}
+
+// In a read-only document the block menu has the lines that work there and no
+// others: each one chosen puts the block on the clipboard or exports it, for a
+// block of every kind, and the note stays as it is.
+func TestAReadOnlyBlockMenuHasOnlyWhatWorks(t *testing.T) {
+	s, e := openEditor(t, rowsNote+"\n![[https://example.com/page]]\n\n![](https://example.com/card)\n")
+	// lines are a menu's, with what each does, under the line whose submenu
+	// they are in.
+	type line struct {
+		name string
+		do   func()
+	}
+	var lines func(items []kvitui.MenuItem, under string) []line
+	lines = func(items []kvitui.MenuItem, under string) (out []line) {
+		for _, it := range items {
+			name, _, _ := kvitui.AccessText(it.Text)
+			switch {
+			case it.Separator:
+			case len(it.Items) > 0:
+				out = append(out, lines(it.Items, under+name+": ")...)
+			default:
+				out = append(out, line{under + name, it.OnSelect})
+			}
+		}
+		return out
+	}
+	names := func(ls []line) (out []string) {
+		for _, l := range ls {
+			out = append(out, l.name)
+		}
+		return out
+	}
+	s.Do(func() {
+		exported := 0
+		e.BlocksHTML = func([]Block, []int) string { return "<p>html</p>" }
+		before := Serialize(e.Doc.Blocks)
+		for i, b := range e.Doc.Blocks {
+			menu := func() []line { return lines(e.menuItems(blockCommands, []int64{b.ID}), "") }
+			e.Doc.ReadOnly, e.OnExport = false, nil
+			if got := names(menu()); !slices.Contains(got, "Delete") || !slices.Contains(got, "Turn into: Quote") {
+				t.Errorf("block %d (%v), which can be edited, has %q", i, b.Kind, got)
+			}
+			e.Doc.ReadOnly = true
+			want := []string{"Copy", "Copy as: Markdown", "Copy as: Plain text", "Copy as: HTML"}
+			if got := names(menu()); !slices.Equal(got, want) {
+				t.Errorf("block %d (%v), with nothing to export it, has %q", i, b.Kind, got)
+			}
+			e.OnExport = func([]int64) { exported++ }
+			if got := names(menu()); !slices.Equal(got, append(want, "Export")) {
+				t.Errorf("block %d (%v) has %q", i, b.Kind, got)
+			}
+			for _, l := range menu() {
+				exported = 0
+				unison.ClipboardSetText("before")
+				l.do()
+				if unison.ClipboardGetText() == "before" && exported == 0 {
+					t.Errorf("block %d (%v): %q did nothing", i, b.Kind, l.name)
+				}
+			}
+		}
+		if got := Serialize(e.Doc.Blocks); got != before {
+			t.Errorf("the note became:\n%s", got)
+		}
+	})
+}
+
+// A right-click on a card of a board opens the card's menu, and in a read-only
+// document, where a card cannot be changed, the menu the rest of the board has.
+func TestARightClickOnAReadOnlyCard(t *testing.T) {
+	s, e := openEditor(t, "Text.\n\n```kanban\n## To do\n\n- [ ] a card\n```\n")
+	for _, c := range []struct {
+		readOnly bool
+		menu     string
+	}{{false, "Card"}, {true, "Text"}} {
+		var at geom.Point
+		s.Do(func() {
+			e.Doc.ReadOnly = c.readOnly
+			e.Refresh()
+			at = s.Screen.PanelPoint(e, e.board(1).cards[0].r.Center().Add(e.boardOrigin(1)))
+		})
+		s.Screen.MouseDown(at, unison.ButtonRight, mod.None)
+		s.Screen.MouseUp(at, unison.ButtonRight, mod.None)
+		s.Sync()
+		if openMenus(s, e) != 1 || s.Named(c.menu) == nil {
+			t.Errorf("read-only %v: %d menus, and no %q menu", c.readOnly, openMenus(s, e), c.menu)
+		}
+		s.Do(func() {
+			if !e.boardShows(1) {
+				t.Errorf("read-only %v: the board became its source", c.readOnly)
+			}
+		})
+		s.Screen.KeyPress(unison.KeyEscape, mod.None)
+		s.Sync()
+	}
 }
 
 // The link menu opens a link, edits a Markdown one, and removes its

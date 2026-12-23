@@ -88,7 +88,7 @@ func (e *Editor) mouseDown(where geom.Point, button, clickCount int, mods mod.Mo
 				at := geom.NewRect(where.X, where.Y, 0, 0)
 				if e.Doc.ReadOnly {
 					e.closeMenu()
-					e.ui.ShowMenuAt(e, at, "Table", e.readOnlyCellMenuItems(i, g, row, col, where))
+					e.showMenu(at, "Table", e.readOnlyCellMenuItems(i, g, row, col, where))
 				} else {
 					e.tableCellMenu(i, row, col, at)
 				}
@@ -177,14 +177,14 @@ func (e *Editor) mouseDown(where geom.Point, button, clickCount int, mods mod.Mo
 			d.Edit("fold", func() { b.Checked = !b.Checked })
 		case partCalloutType:
 			_, icon, _, _ := e.calloutParts(i)
-			e.ui.ShowMenuAt(e, icon, "Callout type", e.calloutTypeItems(b.ID))
+			e.showMenu(icon, "Callout type", e.calloutTypeItems(b.ID))
 		case partCalloutColor:
 			_, _, _, dot := e.calloutParts(i)
-			e.ui.ShowMenuAt(e, dot, "Callout color", e.calloutColorItems(b.ID))
+			e.showMenu(dot, "Callout color", e.calloutColorItems(b.ID))
 		case partCalloutTitle:
 			e.editCalloutTitle(i)
 		case partLanguage:
-			e.ui.ShowMenuAt(e, e.languageButton(i), "Code language", e.languageItems(b.ID))
+			e.showMenu(e.languageButton(i), "Code language", e.languageItems(b.ID))
 		case partEmbedLoad:
 			if _, ref, ok := e.embedCard(i); ok && e.LoadPreview != nil {
 				e.LoadPreview(ref.Path)
@@ -326,6 +326,10 @@ func (e *Editor) mouseDown(where geom.Point, button, clickCount int, mods mod.Mo
 		e.msel = &mouseSel{anchor: d.Anchor}
 		e.touched()
 		return true
+	}
+	if e.staysDrawn(d.Index(pos.Block)) {
+		// It shows no word or line of its source to select.
+		clickCount = 1
 	}
 	switch {
 	case clickCount == 2:
@@ -588,11 +592,11 @@ func (e *Editor) partAt(where geom.Point) (int, gutterPart) {
 	switch {
 	case b.Kind == Todo && where.In(e.checkBox(i)):
 		return i, partCheck
-	case b.Kind == Code && !e.boardShows(i) && where.In(e.copyButton(i)):
+	case b.Kind == Code && e.codeTextShows(i) && where.In(e.copyButton(i)):
 		return i, partCopy
 	case e.wrapButtonAt(i, where):
 		return i, partCodeWrap
-	case b.Kind == Code && !e.tocShows(i) && !e.boardShows(i) && where.In(e.languageButton(i)):
+	case e.languageOpens(i) && where.In(e.languageButton(i)):
 		return i, partLanguage
 	case (b.Kind == Code || b.Kind == Raw || b.Kind == Table) && e.codeBarAt(i, where):
 		return i, partCodeBar
@@ -669,6 +673,13 @@ func (e *Editor) posAtPoint(p geom.Point) (Pos, bool) {
 	if best < 0 {
 		return Pos{}, false
 	}
+	if e.staysDrawn(best) {
+		b := &d.Blocks[best]
+		if p.Y < e.tops[best]+e.heights[best]/2 {
+			return Pos{b.ID, 0}, true
+		}
+		return Pos{b.ID, len(runes(b.Text))}, true
+	}
 	if e.mathReads(best) {
 		// A press on a typeset equation opens its TeX with the caret at
 		// the end.
@@ -694,6 +705,9 @@ func (e *Editor) posAtPoint(p geom.Point) (Pos, bool) {
 
 func (e *Editor) extendWord(pos Pos) Pos {
 	d := e.Doc
+	if e.staysDrawn(d.Index(pos.Block)) {
+		return pos
+	}
 	r := runes(d.Block(pos.Block).Text)
 	w0, w1 := wordAt(r, pos.Off)
 	ia, ip := d.Index(e.msel.anchor.Block), d.Index(pos.Block)

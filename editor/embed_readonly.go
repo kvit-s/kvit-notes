@@ -173,6 +173,7 @@ func (d *Document) SetEditable(on bool) {
 	e := d.Editor
 	e.commitTableField()
 	e.endGestures()
+	e.hideMenu()
 	doc := e.Doc
 	if on {
 		doc.ReadOnly = false

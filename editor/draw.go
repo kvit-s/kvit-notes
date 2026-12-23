@@ -128,12 +128,15 @@ func (e *Editor) gapRect(g int, h float32) (geom.Rect, bool) {
 
 // caretVisible reports whether the caret shows: a code block clips it to
 // its viewport, so a caret scrolled away with the scrollbar is not drawn
-// over the panel.
+// over the panel, and a block that stays drawn has no text for one.
 func (e *Editor) caretVisible(r geom.Rect) bool {
 	if !e.showsCaret() {
 		return false
 	}
 	i := e.Doc.Index(e.Doc.Caret.Block)
+	if e.staysDrawn(i) {
+		return false
+	}
 	if i < 0 || !e.codeNoWrap(&e.Doc.Blocks[i]) {
 		return true
 	}
@@ -482,11 +485,30 @@ func languageLabel(b *Block) string {
 	return b.Lang
 }
 
+// languageOpens reports whether a press on the language in block i's header
+// opens the language menu: a code block's does in a document that can be
+// edited. In a read-only one, and over raw Markdown, a table's source and TeX,
+// the header only says what the block is, and a block drawn as something other
+// than its code, such as a query's results, has no header.
+func (e *Editor) languageOpens(i int) bool {
+	return e.Doc.Blocks[i].Kind == Code && !e.Doc.ReadOnly && e.codeTextShows(i)
+}
+
+// headerWords are the words at the left of block i's header, with an arrow
+// after them where they open the language menu.
+func (e *Editor) headerWords(i int) string {
+	words := languageLabel(&e.Doc.Blocks[i])
+	if e.languageOpens(i) {
+		words += " ▾"
+	}
+	return words
+}
+
 // languageButton is the header's language label, which a press opens the
-// language menu from.
+// language menu from where languageOpens.
 func (e *Editor) languageButton(i int) geom.Rect {
 	p := e.codePanel(i)
-	l := e.label(languageLabel(&e.Doc.Blocks[i])+" ▾", e.chrome(kvitui.RoleCaption, text.Regular, e.tok().TextSecondary))
+	l := e.label(e.headerWords(i), e.chrome(kvitui.RoleCaption, text.Regular, e.tok().TextSecondary))
 	w, h := l.Size()
 	pad := e.px(codeCopyPad)
 	return geom.NewRect(p.X+e.px(codePadSide)-pad, p.Y+(e.px(codeHeader)-h)/2-pad, w+2*pad, h+2*pad)
@@ -532,10 +554,10 @@ func (e *Editor) drawCodePanel(gc *unison.Canvas, i int) {
 		return
 	}
 	hc := t.TextSecondary
-	if e.hover == b.ID && e.part == partLanguage {
+	if e.languageOpens(i) && e.hover == b.ID && e.part == partLanguage {
 		hc = t.TextPrimary
 	}
-	head := e.label(languageLabel(b)+" ▾", e.chrome(kvitui.RoleCaption, text.Regular, hc))
+	head := e.label(e.headerWords(i), e.chrome(kvitui.RoleCaption, text.Regular, hc))
 	_, h := head.Size()
 	y := p.Y + (e.px(codeHeader)-h)/2
 	head.Draw(gc, p.X+e.px(codePadSide), y)
@@ -552,6 +574,22 @@ func (e *Editor) drawCodePanel(gc *unison.Canvas, i int) {
 	e.drawWrapButton(gc, i)
 }
 
+// returnHint is what Ctrl+Enter does in a block whose source shows, as the hint
+// under the source of code, an equation or a diagram says it: it starts a new
+// block, or in the message box sends. It is "" in a read-only document, where
+// it does nothing, and where an embedding has it do something else.
+func (e *Editor) returnHint() string {
+	switch {
+	case e.Doc.ReadOnly:
+		return ""
+	case !e.seams.framed() || e.seams.emb.ReturnPressed == nil:
+		return KeyNames("Ctrl+Enter: new block")
+	case e.seams.emb.returnSends:
+		return KeyNames("Ctrl+Enter: send")
+	}
+	return ""
+}
+
 // drawCodeHint names the key that leaves a code block in its footer, while
 // the caret is in it. It draws after the scrollbar, so the hint stays
 // readable where the two overlap.
@@ -564,7 +602,7 @@ func (e *Editor) drawCodeHint(gc *unison.Canvas, i int) {
 	t := e.tok()
 	p := e.codePanel(i)
 	hintSize := max(9, e.ui.Typography.MonoSize()-4)
-	hint := e.ui.Fonts.Layout([]text.Span{{Text: KeyNames("Ctrl+Enter: new block"),
+	hint := e.ui.Fonts.Layout([]text.Span{{Text: e.returnHint(),
 		Style: text.Style{Family: e.ui.Typography.FontFamily(), Size: float32(hintSize), Color: colour(t.TextFaint)}}}, text.Options{})
 	hw, hh := hint.Size()
 	hint.Draw(gc, p.Right()-e.px(codePadSide)-hw, p.Bottom()-(e.px(codeFooter)+hh)/2)

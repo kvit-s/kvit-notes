@@ -126,6 +126,7 @@ type Editor struct {
 	OnEditEmbed func(id int64, current string)
 	// OnExport, when set, exports blocks, as the block menu's Export does.
 	OnExport     func(ids []int64)
+	closeShown   func()        // closes the menu showMenu opened last
 	formatBar    func()        // hides the formatting bar while it is shown
 	formatBarRow *unison.Panel // the bar's buttons
 	// LoadPreview, when set, is asked to read a web page for its embed card,
@@ -791,6 +792,15 @@ func (e *Editor) caretRect() (geom.Rect, bool) {
 		r.Width = e.px(caretWidth)
 		return r, true
 	}
+	if e.staysDrawn(i) {
+		// At the block's top, or at its bottom for the end of its source.
+		h := e.natural(e.blockStyle(&d.Blocks[i])).height
+		y := e.tops[i]
+		if d.Caret.Off > 0 {
+			y += e.heights[i] - h
+		}
+		return geom.NewRect(e.bodyLeft(), y, e.px(caretWidth), h), true
+	}
 	l := e.layout(i)
 	dr := l.drawn(d.Caret.Off)
 	x, top, h := l.text.CaretAt(dr)
@@ -808,9 +818,13 @@ func (e *Editor) caretRect() (geom.Rect, bool) {
 
 // revealCaret scrolls the caret into view, with a little room around it: a
 // code block first scrolls horizontally so a caret on a long line shows,
-// then the region scrolls vertically as before.
+// then the region scrolls vertically as before. A block that stays drawn is in
+// view when the pointer puts the caret in it, and its ends may not be.
 func (e *Editor) revealCaret() {
 	if i := e.Doc.Index(e.Doc.Caret.Block); i >= 0 {
+		if e.msel != nil && e.staysDrawn(i) {
+			return
+		}
 		e.ensureCodeCaretVisible(i)
 	}
 	r, ok := e.caretRect()

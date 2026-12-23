@@ -748,7 +748,7 @@ func (e *Editor) openDiagramMenu(i int, at geom.Rect) {
 	if e.Doc.ReadOnly {
 		return
 	}
-	e.ui.ShowMenuAt(e, at, "Diagram", e.diagramMenuItems(i))
+	e.showMenu(at, "Diagram", e.diagramMenuItems(i))
 }
 
 // diagramRightClick is a right-click on diagram block i: on a drawing that

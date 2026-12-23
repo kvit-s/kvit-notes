@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -182,6 +183,66 @@ func TestCtrlEnterSendsFromAnyBlock(t *testing.T) {
 			t.Errorf("with Enter given back, Ctrl+Enter leaves the code: %d rows, %d sent", c.RowCount(), len(*got))
 		}
 	})
+}
+
+// Under the source of code, an equation and a diagram the box says what
+// Ctrl+Enter does there: it sends, or starts a new block once Enter is given
+// back to the editor.
+func TestTheBoxSaysWhatCtrlEnterDoes(t *testing.T) {
+	s, c := openCompact(t, CompactOptions{MaximumLines: 40})
+	got := sent(c)
+	e := c.Editor
+	hints := func() []string {
+		var out []string
+		for _, l := range linesDrawn(s, e) {
+			if strings.HasPrefix(l.Words, KeyNames("Ctrl+Enter")) && !slices.Contains(out, l.Words) {
+				out = append(out, l.Words)
+			}
+		}
+		return out
+	}
+	for _, md := range []string{"```go\nx\n```", "```mermaid\nflowchart LR\n  A --> B\n```", "$$\nx^2\n$$"} {
+		*got = nil
+		s.Do(func() {
+			c.SetReturnSubmits(true)
+			c.SetMarkdown(md)
+			c.FocusBlock(0, true)
+		})
+		s.Sync()
+		if h := hints(); !slices.Equal(h, []string{KeyNames("Ctrl+Enter: send")}) {
+			t.Errorf("%q says %q", md, h)
+		}
+		s.Screen.KeyPress(unison.KeyReturn, mod.Control)
+		s.Do(func() {
+			if len(*got) != 1 || (*got)[0] != md || c.RowCount() != 1 {
+				t.Errorf("Ctrl+Enter in %q sent %q, and left %d rows", md, *got, c.RowCount())
+			}
+			c.SetReturnSubmits(false)
+			c.FocusBlock(0, true)
+		})
+		s.Sync()
+		if h := hints(); !slices.Equal(h, []string{KeyNames("Ctrl+Enter: new block")}) {
+			t.Errorf("with Enter given back, %q says %q", md, h)
+		}
+		s.Screen.KeyPress(unison.KeyReturn, mod.Control)
+		s.Do(func() {
+			if len(*got) != 1 || c.RowCount() != 2 {
+				t.Errorf("with Enter given back, Ctrl+Enter in %q: %d sent, %d rows", md, len(*got), c.RowCount())
+			}
+		})
+	}
+	// An embedding that has Enter do something of its own is not described.
+	s.Do(func() {
+		emb, _ := e.Embedded()
+		emb.ReturnPressed = func(int) {}
+		e.Embed(emb)
+		c.SetMarkdown("```go\nx\n```")
+		c.FocusBlock(0, true)
+	})
+	s.Sync()
+	if h := hints(); len(h) != 0 {
+		t.Errorf("under an embedding's own Enter the code says %q", h)
+	}
 }
 
 func TestTheBoxGrowsWithItsContentAndStopsAtItsCap(t *testing.T) {

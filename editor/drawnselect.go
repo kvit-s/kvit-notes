@@ -19,6 +19,22 @@ import (
 	"github.com/richardwilkes/unison"
 )
 
+// sourceOpens reports whether the caret is in block b and shows its source in
+// place of what is drawn from it, a table of contents, a query's results, a
+// board, a diagram or an equation: only where it can be edited.
+func (e *Editor) sourceOpens(b *Block) bool {
+	return !e.Doc.ReadOnly && e.Doc.Focused && e.Doc.Caret.Block == b.ID
+}
+
+// staysDrawn reports whether block i is one of those, drawn even with the caret
+// in it, as in a read-only document. None of its source is on the screen then,
+// so the pointer and the keys reach only its start and its end, and a selection
+// across it takes all of it or nothing.
+func (e *Editor) staysDrawn(i int) bool {
+	return i >= 0 && i < len(e.Doc.Blocks) && e.Doc.ReadOnly &&
+		(e.tocShows(i) || e.queryShows(i) || e.boardShows(i) || e.diagramReads(i) || e.mathReads(i))
+}
+
 // drawnSel is a span over one drawn block's on-screen text, in runes of
 // that text.
 type drawnSel struct {

@@ -123,7 +123,7 @@ func NewCompact(ui *kvitui.UI, o CompactOptions) *Compact {
 // where it makes the next block.
 func (c *Compact) SetReturnSubmits(on bool) {
 	emb, _ := c.Editor.Embedded()
-	emb.ReturnPressed = nil
+	emb.ReturnPressed, emb.returnSends = nil, on
 	if on {
 		emb.ReturnPressed = func(int) { c.submit() }
 	}

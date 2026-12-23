@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kvit-s/kvit-notes/mathtex"
 	"github.com/richardwilkes/toolbox/v2/geom"
 	"github.com/richardwilkes/unison"
 	"github.com/richardwilkes/unison/enums/mod"
@@ -397,6 +398,54 @@ func TestCodeFooterHint(t *testing.T) {
 	}
 	if diff < 100 {
 		t.Errorf("the footer should name Ctrl+Enter with the caret in it: %d bytes differ", diff)
+	}
+}
+
+// A block whose source shows with the caret in it names Ctrl+Enter where a
+// note can be edited. In a read-only document, which takes no new block, it
+// does not. Code and front matter still show their source there, as tall.
+func TestTheNewBlockHintIsOnlyWhereANoteCanBeEdited(t *testing.T) {
+	const note = "---\ntitle: Log\n---\n\n```go\nx\n```\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n$$\nx^2\n$$\n\nText.\n"
+	s, e := openEditor(t, note)
+	hints := func() (n int) {
+		for _, l := range linesDrawn(s, e) {
+			if l.Words == KeyNames("Ctrl+Enter: new block") {
+				n++
+			}
+		}
+		return n
+	}
+	for i, name := range []string{"front matter", "code", "diagram", "equation"} {
+		want := 1
+		if name == "diagram" {
+			want = 2 // in its source's footer, and under the preview
+		}
+		if name == "equation" && !mathtex.Available() {
+			continue // it is drawn as code without the library
+		}
+		var height float32
+		s.Do(func() { e.FocusBlock(i, 0) })
+		s.Sync()
+		s.Do(func() { height = e.heights[i] })
+		if n := hints(); n != want {
+			t.Errorf("%s: %d hints while it can be edited, want %d", name, n, want)
+		}
+		s.Do(func() { e.Doc.ReadOnly = true; e.Refresh() })
+		s.Sync()
+		if n := hints(); n != 0 {
+			t.Errorf("%s: %d hints in a read-only note", name, n)
+		}
+		s.Screen.KeyPress(unison.KeyReturn, mod.Control)
+		s.Do(func() {
+			if e.rowDrawsText(i) && e.heights[i] != height {
+				t.Errorf("%s: %v tall read-only, %v before", name, e.heights[i], height)
+			}
+			if got := Serialize(e.Doc.Blocks); got != Serialize(ParseMarkdown(note)) {
+				t.Errorf("%s: Ctrl+Enter changed a read-only note:\n%s", name, got)
+			}
+			e.Doc.ReadOnly = false
+			e.Refresh()
+		})
 	}
 }
 
