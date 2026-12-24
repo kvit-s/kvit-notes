@@ -6,7 +6,7 @@ require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-text/typesetting v0.3.5
-	github.com/kvit-s/kvit-ui v0.0.0-20261223192327-8bd554f63b6b
+	github.com/kvit-s/kvit-ui v0.0.0-20261224182905-281e33fad1c1
 	github.com/richardwilkes/canvas v0.3.2
 	github.com/richardwilkes/toolbox/v2 v2.22.0
 	github.com/richardwilkes/unison v0.126.0

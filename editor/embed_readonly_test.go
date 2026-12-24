@@ -100,6 +100,83 @@ func TestADocumentIsAsTallAsWhatItDraws(t *testing.T) {
 	})
 }
 
+// A document asks for no width of its own, however wide it was last measured,
+// and asking measures nothing again.
+func TestADocumentAsksForNoWidthOfItsOwn(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		o    DocumentOptions
+	}{{"as tall as its text", DocumentOptions{}}, {"scrolls itself", DocumentOptions{Scrolls: true}}} {
+		t.Run(c.name, func(t *testing.T) {
+			s, d := openDocument(t, c.o, accessNote, 0)
+			s.Do(func() {
+				for _, w := range []float32{700, 300} {
+					_, given, _ := d.Sizes(geom.NewSize(w, 0))
+					rows := d.Editor.laidWidth
+					_, natural, _ := d.Sizes(geom.Size{})
+					if given.Width != w || natural.Width != 0 {
+						t.Errorf("measured at %v it answers %v, and %v with no width given; want %v and 0", w, given.Width, natural.Width, w)
+					}
+					if natural.Height != given.Height || d.Editor.laidWidth != rows {
+						t.Errorf("asked with no width after %v: height %v, rows %v wide; want %v and %v", w, natural.Height,
+							d.Editor.laidWidth, given.Height, rows)
+					}
+				}
+			})
+		})
+	}
+}
+
+// A column that holds wrapping words and a document already measured at the
+// column's width is as tall as both.
+func TestADocumentBesideWrappingWordsIsNotCutOff(t *testing.T) {
+	s, d := openDocument(t, DocumentOptions{}, "Is this still right?", 0)
+	s.Do(func() {
+		d.RemoveFromParent()
+		d.SetFrameRect(geom.NewRect(0, 0, 300, 60))
+		d.ValidateLayout()
+		words := kvitui.NewLabel(s.UI, "A long line of words that has to wrap onto a second line and then a third in a narrow column")
+		words.Wrap = true
+		body := kvitui.Stack(s.UI, kvitui.Px(8), words, d)
+		list := kvitui.Column(s.UI, kvitui.Px(8), body)
+		list.SetFrameRect(geom.NewRect(0, 0, 300, 600))
+		list.ValidateLayout()
+		if got, want := body.FrameRect().Height, d.FrameRect().Bottom(); got != want {
+			t.Errorf("the column gives %v for what is %v tall", got, want)
+		}
+	})
+}
+
+// A column is as tall as what it holds when another part of it asks for just
+// the width the column has, whatever width the document was last measured at.
+func TestADocumentUnderAPartAsWideAsTheColumnGetsItsHeight(t *testing.T) {
+	const width = 300
+	for _, last := range []float32{0, 200, 700} {
+		t.Run(strconv.Itoa(int(last)), func(t *testing.T) {
+			s, d := openDocument(t, DocumentOptions{}, strings.Repeat("Some words that wrap in a narrow column. ", 12), 0)
+			s.Do(func() {
+				d.RemoveFromParent()
+				d.SetFrameRect(geom.Rect{})
+				d.Editor.laidWidth = 0
+				if last > 0 {
+					d.Sizes(geom.NewSize(last, 0))
+				}
+				part := unison.NewPanel()
+				part.SetSizer(func(geom.Size) (minSize, prefSize, maxSize geom.Size) {
+					return geom.NewSize(10, 20), geom.NewSize(width, 20), geom.NewSize(unison.DefaultMaxSize, 20)
+				})
+				body := kvitui.Stack(s.UI, kvitui.Px(8), part, d)
+				list := kvitui.Column(s.UI, kvitui.Px(8), body)
+				list.SetFrameRect(geom.NewRect(0, 0, width, 600))
+				list.ValidateLayout()
+				if got, want := body.FrameRect().Height, d.FrameRect().Bottom(); got != want {
+					t.Errorf("the column gives %v for what is %v tall", got, want)
+				}
+			})
+		})
+	}
+}
+
 func TestTheWheelOverADocumentScrollsThePaneItIsIn(t *testing.T) {
 	var d *Document
 	var pane *kvitui.Region

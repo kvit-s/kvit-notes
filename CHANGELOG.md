@@ -47,6 +47,13 @@ and this project adheres to
 - Pasting a large screenshot into the message box of a program that uses the
   editor no longer holds the window while the picture is written: a PNG is
   written as it is, without its author and time notes.
+- In a program that shows a document with `editor.NewDocument`, a column of
+  wrapping words and a document is no longer too short, with its bottom cut
+  off, after the column has become narrower. A document asked for its size with
+  no width given answered with the width it was last measured at, and now
+  answers 0, so what holds it has to give it a width.
+  A kvit-ui column also gets the right height when another part of it asks for
+  exactly the column's width.
 - Pasting a screenshot taken with Alt+PrintScreen on Windows is faster: making
   a PNG of a 4K screen takes about 0.18 s, where it took 0.26 s.
 - On Windows, a right click on a file or folder in an open, save or folder

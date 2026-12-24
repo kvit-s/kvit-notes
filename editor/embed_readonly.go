@@ -406,11 +406,24 @@ func (d *Document) watch(*unison.Canvas, geom.Rect) {
 // documentLayout gives the editor, or the region holding it, the whole
 // document. A document that scrolls itself asks for no height of its own:
 // its host gives it one.
+//
+// Nor does a document ask for any width of its own, so whatever holds it has
+// to give it one. The editor, asked for its size with no width given, answers
+// with the width it was last measured at. unison's flex layout asks that
+// first, and asks again at the width it has to give only when that is another
+// width. If it is the same one, it keeps the first answer's height, in which
+// wrapping words beside the document are one line tall, and the document is
+// cut off at the bottom. (kvit-ui's Column always asks at the width it gives.)
+// A fixed width, as Compact answers, would have every block laid out at that
+// width and then again at the real one on each layout.
 type documentLayout struct{ d *Document }
 
 func (l documentLayout) LayoutSizes(_ *unison.Panel, hint geom.Size) (minSize, prefSize, maxSize geom.Size) {
 	child := l.d.Children()[0]
 	_, pref, _ := child.Sizes(hint)
+	if hint.Width <= 0 {
+		pref.Width = 0
+	}
 	if l.d.region != nil {
 		return geom.Size{}, geom.NewSize(pref.Width, 0), geom.NewSize(unison.DefaultMaxSize, unison.DefaultMaxSize)
 	}
