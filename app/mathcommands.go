@@ -7,6 +7,8 @@ package app
 // ones in the setting "math.recentCommands".
 
 import (
+	"weak"
+
 	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 
 	"github.com/kvit-s/kvit-notes/mathcmd"
@@ -14,20 +16,24 @@ import (
 )
 
 // mathCommandLists are the lists made so far, one per interface.
-var mathCommandLists = map[*kvitui.UI]*mathcmd.Model{}
+var mathCommandLists perUI[*mathcmd.Model]
 
 // MathCommands is the math command menu's list for ui, to give each editor
 // through SetMathCommands. It is made the first time it is asked for: its
 // recently used commands are read from the settings, and written back each
 // time a command is chosen.
 func MathCommands(ui *kvitui.UI) *mathcmd.Model {
-	if m := mathCommandLists[ui]; m != nil {
+	return mathCommandLists.of(ui, func() *mathcmd.Model {
+		m := mathcmd.New(mathtex.Commands)
+		m.SetRecentCommands(newPrefs(ui).strings("math.recentCommands"))
+		// Weakly, since the list must not lead back to its interface.
+		// The editor a command is chosen in keeps the interface.
+		self := weak.Make(ui)
+		m.OnRecentChanged = func() {
+			if ui := self.Value(); ui != nil {
+				newPrefs(ui).setStrings("math.recentCommands", m.RecentCommands())
+			}
+		}
 		return m
-	}
-	p := newPrefs(ui)
-	m := mathcmd.New(mathtex.Commands)
-	m.SetRecentCommands(p.strings("math.recentCommands"))
-	m.OnRecentChanged = func() { p.setStrings("math.recentCommands", m.RecentCommands()) }
-	mathCommandLists[ui] = m
-	return m
+	})
 }

@@ -421,6 +421,9 @@ func Open(ui *kvitui.UI, v *vault.Vault) (*Window, error) {
 	w.offerRecovery()
 	w.watch()
 	w.tick()
+	// A window that went without closing, as a test's does when its screen
+	// stops, never took itself out.
+	windows = slices.DeleteFunc(windows, func(o *Window) bool { return !o.Win.IsValid() })
 	windows = append(windows, w)
 	w.prefs.rememberVault(v.Root)
 	w.recordOpenVaults()

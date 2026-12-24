@@ -17,7 +17,7 @@ notices`; edit the manifest, not this file.
 ## Kvit UI (kvit-ui)
 
 - **Go module:** github.com/kvit-s/kvit-ui
-- **Version:** v0.0.0-20261224182905-281e33fad1c1
+- **Version:** v0.0.0-20261224210334-453873666ef4
 - **License:** MPL-2.0 AND (Unlicense OR BSD-3-Clause)
 - **Origin:** https://github.com/kvit-s/kvit-ui (the Kvit component library, the same project as Kvit Notes). It includes a modified copy of go-text's fontscan package from go-text/typesetting v0.3.5, in kvitui/text/internal/fontscan, under go-text's licence (Unlicense OR BSD-3-Clause); the change is kvitui/text/internal/fontscan/face-loader.patch, described in kvitui/text/internal/fontscan/KVIT-PATCH.md
 - **Files:** compiled into the kvit-notes executable, with the stylesheet, scripts and page templates of its phone package (kvitui/phone/static, kvitui/phone/templates), which it wrote itself, and the busy pointer (kvitui/busypointer.svg), which is unison's arrow pointer (resources/images/cursor_arrow.svg, MPL-2.0) with a ring kvit-ui drew

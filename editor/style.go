@@ -1,7 +1,9 @@
 package editor
 
 import (
+	"runtime"
 	"sync"
+	"weak"
 
 	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 	"github.com/kvit-s/kvit-ui/kvitui/palette"
@@ -163,9 +165,12 @@ func (e *Editor) pitch(st text.Style) float32 {
 	return e.naturalLine(st) * float32(e.lineHeight())
 }
 
-// lineKey is what a font's own line height depends on.
+// lineKey is what a font's own line height depends on. It holds an
+// interface's fonts weakly, so that a height measured with them does not keep
+// them, their font files and the text they laid out once the interface is no
+// longer used. An app has one interface, but its tests make one each.
 type lineKey struct {
-	fonts        *text.Fonts
+	fonts        weak.Pointer[text.Fonts]
 	family       string
 	size, weight float32
 	italic       bool
@@ -190,7 +195,7 @@ func (e *Editor) naturalLine(st text.Style) float32 { return e.natural(st).heigh
 // that height as its pitch for its ascent, rounded to a pixel as the lines
 // of a block's text place their baselines.
 func (e *Editor) natural(st text.Style) naturalBox {
-	key := lineKey{e.ui.Fonts, st.Family, st.Size, float32(st.Weight), st.Italic}
+	key := lineKey{weak.Make(e.ui.Fonts), st.Family, st.Size, float32(st.Weight), st.Italic}
 	naturalMu.Lock()
 	n, ok := naturalLines[key]
 	naturalMu.Unlock()
@@ -203,7 +208,16 @@ func (e *Editor) natural(st text.Style) naturalBox {
 	naturalMu.Lock()
 	naturalLines[key] = n
 	naturalMu.Unlock()
+	runtime.AddCleanup(e.ui.Fonts, forgetLine, key)
 	return n
+}
+
+// forgetLine takes a font's line out once the fonts it was measured with are
+// gone.
+func forgetLine(key lineKey) {
+	naturalMu.Lock()
+	delete(naturalLines, key)
+	naturalMu.Unlock()
 }
 
 // chrome is the style of the editor's own labels in one of the interface's

@@ -70,7 +70,10 @@ fi
 if [ $updategh = 1 ]; then
     module=github.com/kvit-s/kvit-ui
     before=$(go list -m -f '{{.Version}}' $module)
-    go get $module@main
+    # From GitHub itself: Go's download server keeps its answer to what main
+    # is for a while, so just after a push it gives the commit before.
+    noproxy=$(go env GONOPROXY)
+    GONOPROXY=$module${noproxy:+,$noproxy} go get $module@main
     go mod tidy
     # go.mod's replace line names one version of canvas, and says nothing when
     # a newer unison or kvit-ui asks for another and it stops applying.

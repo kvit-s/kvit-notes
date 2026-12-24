@@ -12,6 +12,7 @@ package app
 
 import (
 	"image"
+	"slices"
 
 	kvitui "github.com/kvit-s/kvit-ui/kvitui"
 	"github.com/kvit-s/kvit-ui/kvitui/platform"
@@ -96,6 +97,9 @@ func Quit() {
 // hidden one. The vault windows are
 // made so as they open; the command makes its note-file windows so.
 func ClosesToTray(ui *kvitui.UI, win *kvitui.Window, save func()) {
+	// A window that went without closing, as a test's does when its screen
+	// stops, never took itself out.
+	mainWindows = slices.DeleteFunc(mainWindows, func(m *kvitui.Window) bool { return !m.IsValid() })
 	mainWindows = append(mainWindows, win)
 	win.AllowCloseCallback = func() bool {
 		if quitting || tray == nil || !tray.Visible() || !newPrefs(ui).bool(closeToTrayKey, false) || otherWindowOpen(win) {
@@ -109,12 +113,9 @@ func ClosesToTray(ui *kvitui.UI, win *kvitui.Window, save func()) {
 		return false
 	}
 	win.WillCloseCallback = chain(win.WillCloseCallback, func() {
-		for i, m := range mainWindows {
-			if m == win {
-				mainWindows = append(mainWindows[:i], mainWindows[i+1:]...)
-				break
-			}
-		}
+		// slices.DeleteFunc clears the place it empties at the end of the
+		// list's memory, which would otherwise keep the closed window.
+		mainWindows = slices.DeleteFunc(mainWindows, func(m *kvitui.Window) bool { return m == win })
 		if hiddenToTray == win {
 			hiddenToTray = nil
 		}
